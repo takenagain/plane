@@ -12,6 +12,7 @@ import pytest
 
 from plane.bgtasks.export_task import upload_to_s3
 from plane.db.models import ExporterHistory
+from plane.settings.storage import S3Storage
 
 pytestmark = pytest.mark.unit
 
@@ -24,8 +25,9 @@ def test_export_upload_is_private_and_keyed_by_full_token(settings, workspace, c
     settings.AWS_S3_CUSTOM_DOMAIN = "localhost/uploads"
     exporter = ExporterHistory.objects.create(workspace=workspace, initiated_by=create_user, provider="json")
 
-    with patch("plane.bgtasks.export_task.boto3") as boto3:
-        client = boto3.client.return_value
+    # upload_to_s3 goes through S3Storage.upload_export_zip, which builds its own upload/download clients
+    with patch.object(S3Storage, "_build_s3_client") as build_client:
+        client = build_client.return_value
         client.generate_presigned_url.return_value = "https://example.com/export.zip"
         upload_to_s3(io.BytesIO(b"zip"), workspace.id, exporter.token, workspace.slug)
 
