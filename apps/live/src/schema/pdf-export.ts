@@ -7,11 +7,14 @@
 import { Schema } from "effect";
 
 const NonEmptyTrimmedString = Schema.Trimmed.check(Schema.isNonEmpty());
+const UUIDString = Schema.String.check(Schema.isUUID());
 
 export const PdfExportRequestBody = Schema.Struct({
-  pageId: NonEmptyTrimmedString,
-  workspaceSlug: NonEmptyTrimmedString,
-  projectId: Schema.optional(NonEmptyTrimmedString),
+  // the ids and the slug are placed in API request paths
+  pageId: UUIDString,
+  // same rule as UserService.getPageAccess: older slugs predate [\w-], so refuse only what could change the path
+  workspaceSlug: NonEmptyTrimmedString.check(Schema.isPattern(/^(?!\.{1,2}$)[^/\\?#%\p{Cc}]+$/u)),
+  projectId: Schema.optional(UUIDString),
   title: Schema.optional(Schema.String),
   author: Schema.optional(Schema.String),
   subject: Schema.optional(Schema.String),

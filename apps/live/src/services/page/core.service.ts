@@ -23,7 +23,7 @@ export abstract class PageCoreService extends APIService {
 
   protected pageResourcePath(pageId: string, suffix = ""): string {
     const tail = suffix ? `${suffix.replace(/^\//, "")}/` : "";
-    return `${this.basePath}/${this.pageCollection}/${pageId}/${tail}`;
+    return `${this.basePath}/${this.pageCollection}/${encodeURIComponent(pageId)}/${tail}`;
   }
 
   async fetchDetails(pageId: string): Promise<TPage> {
@@ -168,9 +168,11 @@ export abstract class PageCoreService extends APIService {
     assetId: string,
     projectId?: string | null
   ): Promise<string | null> {
+    const slug = encodeURIComponent(workspaceSlug);
+    const asset = encodeURIComponent(assetId);
     const path = projectId
-      ? `/api/assets/v2/workspaces/${workspaceSlug}/projects/${projectId}/${assetId}/?disposition=inline`
-      : `/api/assets/v2/workspaces/${workspaceSlug}/${assetId}/?disposition=inline`;
+      ? `/api/assets/v2/workspaces/${slug}/projects/${encodeURIComponent(projectId)}/${asset}/?disposition=inline`
+      : `/api/assets/v2/workspaces/${slug}/${asset}/?disposition=inline`;
 
     try {
       const response = await this.get(path, {

@@ -25,23 +25,21 @@ export const getFileURL = (path: string): string | undefined => {
  * @returns {string} assetId
  */
 export const getAssetIdFromUrl = (src: string): string => {
-  if (!src) return "";
-
-  const normalizedSrc = src.charAt(src.length - 1) === "/" ? src.slice(0, -1) : src;
-
-  if (normalizedSrc.startsWith("http")) {
-    try {
-      const sourceUrl = new URL(normalizedSrc);
-      const sourcePaths = sourceUrl.pathname.split("/").filter(Boolean);
-      return sourcePaths[sourcePaths.length - 1] ?? "";
-    } catch {
-      // Fall back to the generic parser below for malformed URLs.
-    }
+  let url: URL;
+  try {
+    // read the key from a path normalised the way the browser normalises a request URL: query string
+    // and hash dropped, dot segments and backslashes resolved (the base lets a relative source parse)
+    url = new URL(src, "http://localhost");
+  } catch {
+    return "";
   }
-
-  const sourcePath = normalizedSrc.split(/[?#]/, 1)[0] ?? "";
-  const sourcePaths = sourcePath.split("/").filter(Boolean);
-  return sourcePaths[sourcePaths.length - 1] ?? "";
+  // paths of other schemes are not normalised that way
+  if (!/^https?:$/.test(url.protocol)) return "";
+  // drop a trailing slash (legacy URLs end in /<key>/) and keep the last path segment
+  const assetUrl = url.pathname.replace(/\/$/, "").split("/").pop() ?? "";
+  // the key is placed in an API path, so it must not carry an encoded path separator
+  if (/%2f|%5c/i.test(assetUrl)) return "";
+  return assetUrl;
 };
 
 /**
