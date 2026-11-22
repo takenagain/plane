@@ -248,7 +248,8 @@ overrides:
   "@types/express": 4.17.23
   typescript: "catalog:"
   vite: "catalog:"
-  qs: 6.16.0
+  # EXACT pin, bump the number. GHSA-6pq8-jhm2-2vcw fixed in 6.16.1.
+  qs: 6.16.2
   diff: 5.2.2
   webpack: 5.108.3
   lodash-es: "catalog:"
@@ -258,7 +259,9 @@ overrides:
   markdown-it: 14.3.3
   rollup: 4.62.2
   "minimatch@3": 3.1.5
-  "minimatch@10": 10.2.5
+  # GHSA-g3hv-75wg-m249 has no 10.x fix. Only eslint (react-doctor peer) asks for ^10, and it
+  # uses just new Minimatch(), .match() and .pattern, which 11.x keeps.
+  "minimatch@10": 11.0.6
   serialize-javascript: 7.0.7
   "ajv@6": 6.15.0
   "ajv@8": 8.20.0
@@ -279,13 +282,15 @@ overrides:
   # only uses parser()/selector(); 7.0.0's sole break is safe insertion during iteration.
   postcss-selector-parser: 7.1.6
   axios: "catalog:"
-  # EXACT pin, bump the number. CVE-2026-111755 / CVE-2026-111756 fixed in 1.16.1.
-  follow-redirects: 1.16.1
+  # EXACT pin, bump the number. CVE-2026-111755 / CVE-2026-111756 fixed in 1.16.1,
+  # GHSA-mrwp-f3q8-3g9p in 1.16.2.
+  follow-redirects: 1.16.3
   uuid: "catalog:"
   # EXACT pin: bump the number, never widen -- 4.x breaks ajv's ^3.0.1 (the only
   # consumer here). Floor is 3.1.8, not 3.1.7: it also fixes GHSA-hrr3-gc8f-f4qj,
-  # which is MEDIUM so the HIGH/CRITICAL scan won't catch a slip back.
-  fast-uri: 3.1.8
+  # which is MEDIUM so the HIGH/CRITICAL scan won't catch a slip back. 3.1.9 fixes
+  # GHSA-w74x-v6f9-j3xg, GHSA-xhq7-xmqj-769h, GHSA-wjr9-j795-jxcr and GHSA-333x-w4r6-6crp.
+  fast-uri: 3.1.9
   "js-yaml@4": 4.3.2
   linkify-it: 5.0.2
   # EXACT pin, bump the number. CVE-2026-111181 fixed in 1.20.9.

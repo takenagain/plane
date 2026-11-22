@@ -114,6 +114,7 @@ from .page.base import (
     PagesDescriptionViewSet,
     PageViewSet,
 )
+from .page.live import PageLiveAccessEndpoint
 from .page.version import PageVersionEndpoint
 from .page.wiki import WikiPageViewSet, WikiPagesDescriptionViewSet
 from .project.base import (

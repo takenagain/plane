@@ -69,7 +69,7 @@ def upload_to_s3(zip_file: io.BytesIO, workspace_id: UUID, token_id: str, slug: 
     """
     Upload a ZIP file to S3/MinIO and generate a presigned URL for download.
     """
-    file_name = f"{workspace_id}/export-{slug}-{token_id[:6]}-{str(timezone.now().date())}.zip"
+    file_name = f"{workspace_id}/export-{slug}-{token_id}-{str(timezone.now().date())}.zip"
     expires_in = 7 * 24 * 60 * 60
     storage = S3Storage(request=None)
     presigned_url = storage.upload_export_zip(zip_file, file_name, expiration=expires_in)

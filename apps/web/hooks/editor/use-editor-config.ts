@@ -7,7 +7,7 @@
 import { useCallback, useRef } from "react";
 // plane imports
 import type { TFileHandler } from "@plane/editor";
-import { getAssetIdFromUrl, getEditorAssetDownloadSrc, getEditorAssetSrc } from "@plane/utils";
+import { getAssetIdFromUrl, getEditorAssetDownloadSrc, getEditorAssetSrc, isValidAssetId } from "@plane/utils";
 // hooks
 import { useEditorAsset } from "@/hooks/store/use-editor-asset";
 // plane web hooks
@@ -79,13 +79,14 @@ export const useEditorConfig = () => {
     const handler = {
       cancel: fileService.cancelUpload,
       checkIfAssetExists: async (assetId: string) => {
+        if (!isValidAssetId(assetId)) return false;
         const res = await fileService.checkIfAssetExists(state.workspaceSlug, assetId);
         return res?.exists ?? false;
       },
       delete: async (src: string) => {
         if (src?.startsWith("http")) {
           await fileService.deleteOldWorkspaceAsset(state.workspaceId, src);
-        } else {
+        } else if (isValidAssetId(src)) {
           await fileService.deleteNewAsset(
             getEditorAssetSrc({
               assetId: src,
@@ -127,7 +128,7 @@ export const useEditorConfig = () => {
         if (src?.startsWith("http")) {
           if (!isRestorableLegacyEditorAssetUrl(src)) return;
           await fileService.restoreOldEditorAsset(state.workspaceId, src);
-        } else {
+        } else if (isValidAssetId(src)) {
           await fileService.restoreNewAsset(state.workspaceSlug, src);
         }
       },
