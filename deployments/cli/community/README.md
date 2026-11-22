@@ -335,12 +335,13 @@ Once done with making changes in `plane.env` file, jump on to `Start Server`
 
 #### Stateful service major upgrades
 
-This release uses PostgreSQL 18.6, Valkey 9.1.3, and RabbitMQ 4.4.0. Back up the
-instance before upgrading. PostgreSQL 18 uses a versioned data directory and a
-new `pgdata18` volume; it does not upgrade an older cluster automatically. The
-upgrade preserves the previous `pgdata` volume. Follow the
-[PostgreSQL 18 migration guide](../../../docs/operations/postgresql-18-upgrade.md)
-before starting the Plane services on the new database.
+This release uses PostgreSQL 19.0, Valkey 9.2.0, and RabbitMQ 4.4.1. Back up the
+instance before upgrading. PostgreSQL 19 uses a versioned data directory and a
+new `pgdata19` volume; it does not upgrade an older cluster automatically. The
+upgrade preserves the previous `pgdata18` (or `pgdata`) volume. Follow the
+[PostgreSQL 19 migration guide](../../../docs/operations/postgresql-19-upgrade.md)
+before starting the Plane services on the new database. Instances still on
+PostgreSQL 15 can restore the same `pg_dump` into PostgreSQL 19 directly.
 
 RabbitMQ also has persistent state. Its 3.13 to 4.4 upgrade must follow the
 supported RabbitMQ upgrade path, including the required feature-flag and version
@@ -513,7 +514,7 @@ For a major-version upgrade, use the logical dump procedure in the
 [PostgreSQL 18 migration guide](../../../docs/operations/postgresql-18-upgrade.md).
 
 ```bash
-Backing Up plane-app_pgdata18
+Backing Up plane-app_pgdata19
 Backing Up plane-app_redisdata
 Backing Up plane-app_uploads
 
@@ -554,9 +555,9 @@ When you want to restore the previously backed-up data, follow the instructions 
    --------------------------------------------
    Project management tool from the future
    --------------------------------------------
-   Found /opt/plane-selfhost/plane-app/backup/20261026-0914/pgdata18.tar.gz
-   .....Restoring plane-app_pgdata18
-   .....Successfully restored volume plane-app_pgdata18 from pgdata18.tar.gz
+   Found /opt/plane-selfhost/plane-app/backup/20261026-0914/pgdata19.tar.gz
+   .....Restoring plane-app_pgdata19
+   .....Successfully restored volume plane-app_pgdata19 from pgdata19.tar.gz
 
    Found /opt/plane-selfhost/plane-app/backup/20261026-0914/redisdata.tar.gz
    .....Restoring plane-app_redisdata

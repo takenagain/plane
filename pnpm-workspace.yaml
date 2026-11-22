@@ -17,59 +17,59 @@ catalog:
   "@fontsource/ibm-plex-mono": "5.3.0"
   "@fontsource/inter": "5.3.0"
   "@fontsource/material-symbols-rounded": "5.3.9"
-  "@hocuspocus/extension-database": 4.8.0
-  "@hocuspocus/extension-logger": 4.8.0
-  "@hocuspocus/extension-redis": 4.8.0
-  "@hocuspocus/provider": 4.8.0
-  "@hocuspocus/server": 4.8.0
-  "@hocuspocus/transformer": 4.8.0
+  "@hocuspocus/extension-database": 4.9.0
+  "@hocuspocus/extension-logger": 4.9.0
+  "@hocuspocus/extension-redis": 4.9.0
+  "@hocuspocus/provider": 4.9.0
+  "@hocuspocus/server": 4.9.0
+  "@hocuspocus/transformer": 4.9.0
   "@hypermod/utils": "0.7.1"
-  "@makeplane/propel": 0.9.9
+  "@makeplane/propel": 0.9.10
   "@radix-ui/react-scroll-area": "1.4.0"
   "@react-pdf/renderer": "4.9.0"
   "@react-pdf/types": "2.14.0"
-  "@react-router/dev": 8.5.1
-  "@react-router/node": 8.5.1
-  "@react-router/serve": 8.5.1
+  "@react-router/dev": 8.5.2
+  "@react-router/node": 8.5.2
+  "@react-router/serve": 8.5.2
   "@storybook/addon-designs": "12.0.0"
-  "@storybook/addon-docs": 10.6.6
-  "@storybook/addon-links": 10.6.6
-  "@storybook/addon-onboarding": 10.6.6
-  "@storybook/addon-styling-webpack": "3.0.2"
-  "@storybook/addon-webpack5-compiler-swc": "4.0.3"
-  "@storybook/react": 10.6.6
-  "@storybook/react-vite": 10.6.6
-  "@storybook/react-webpack5": 10.6.6
+  "@storybook/addon-docs": 10.6.8
+  "@storybook/addon-links": 10.6.8
+  "@storybook/addon-onboarding": 10.6.8
+  "@storybook/addon-styling-webpack": "3.0.3"
+  "@storybook/addon-webpack5-compiler-swc": "4.0.6"
+  "@storybook/react": 10.6.8
+  "@storybook/react-vite": 10.6.8
+  "@storybook/react-webpack5": 10.6.8
   "@tailwindcss/postcss": 4.3.5
   "@tailwindcss/typography": "0.5.20"
   "@tanstack/react-table": "9.3.1"
   "@tanstack/table-core": "9.3.1"
-  "@tanstack/react-virtual": 3.14.26
-  "@tanstack/virtual-core": 3.19.11
+  "@tanstack/react-virtual": 3.14.28
+  "@tanstack/virtual-core": 3.19.13
   "@testing-library/react": "16.3.3"
-  "@testing-library/user-event": "14.6.8"
-  "@tiptap/core": 3.33.0
-  "@tiptap/extension-blockquote": 3.33.0
-  "@tiptap/extension-character-count": 3.33.0
-  "@tiptap/extension-collaboration": 3.33.0
-  "@tiptap/extension-document": 3.33.0
-  "@tiptap/extension-emoji": 3.33.0
-  "@tiptap/extension-heading": 3.33.0
-  "@tiptap/extension-image": 3.33.0
-  "@tiptap/extension-list-item": 3.33.0
-  "@tiptap/extension-mention": 3.33.0
-  "@tiptap/extension-placeholder": 3.33.0
-  "@tiptap/extension-task-item": 3.33.0
-  "@tiptap/extension-task-list": 3.33.0
-  "@tiptap/extension-text": 3.33.0
-  "@tiptap/extension-text-align": 3.33.0
-  "@tiptap/extension-text-style": 3.33.0
-  "@tiptap/extension-underline": 3.33.0
-  "@tiptap/html": 3.33.0
-  "@tiptap/pm": 3.33.0
-  "@tiptap/react": 3.33.0
-  "@tiptap/starter-kit": 3.33.0
-  "@tiptap/suggestion": 3.33.0
+  "@testing-library/user-event": "14.6.13"
+  "@tiptap/core": 3.35.0
+  "@tiptap/extension-blockquote": 3.35.0
+  "@tiptap/extension-character-count": 3.35.0
+  "@tiptap/extension-collaboration": 3.35.0
+  "@tiptap/extension-document": 3.35.0
+  "@tiptap/extension-emoji": 3.35.0
+  "@tiptap/extension-heading": 3.35.0
+  "@tiptap/extension-image": 3.35.0
+  "@tiptap/extension-list-item": 3.35.0
+  "@tiptap/extension-mention": 3.35.0
+  "@tiptap/extension-placeholder": 3.35.0
+  "@tiptap/extension-task-item": 3.35.0
+  "@tiptap/extension-task-list": 3.35.0
+  "@tiptap/extension-text": 3.35.0
+  "@tiptap/extension-text-align": 3.35.0
+  "@tiptap/extension-text-style": 3.35.0
+  "@tiptap/extension-underline": 3.35.0
+  "@tiptap/html": 3.35.0
+  "@tiptap/pm": 3.35.0
+  "@tiptap/react": 3.35.0
+  "@tiptap/starter-kit": 3.35.0
+  "@tiptap/suggestion": 3.35.0
   "@types/chroma-js": "3.1.3"
   "@types/compression": "1.8.1"
   "@types/cors": "2.8.19"
@@ -85,10 +85,10 @@ catalog:
   "@types/react-dom": "19.3.0"
   "@types/sanitize-html": "2.16.2"
   "@types/ws": "8.18.2"
-  "@vitest/coverage-v8": 5.1.0
+  "@vitest/coverage-v8": 5.1.1
   "ast-types": "0.16.3"
-  "autoprefixer": 10.6.2
-  "axios": 1.21.0
+  "autoprefixer": 10.7.0
+  "axios": 1.21.1
   "buffer": "6.0.3"
   "chroma-js": "3.3.0"
   "class-variance-authority": "0.7.1"
@@ -99,7 +99,7 @@ catalog:
   "cors": "2.8.6"
   "date-fns": "4.4.0"
   "dotenv": "18.0.10"
-  "effect": 4.1.2
+  "effect": 4.1.5
   "emoji-picker-react": 5.1.4
   "emoji-regex": "11.0.0"
   "export-to-csv": "1.5.0"
@@ -108,97 +108,97 @@ catalog:
   "express-ws": "5.0.2"
   "file-type": 22.3.0
   "frimousse": "0.4.0"
-  "hast-util-to-mdast": "10.1.2"
+  "hast-util-to-mdast": "10.1.4"
   "helmet": "8.3.0"
   "highlight.js": "11.12.0"
   "husky": "9.1.7"
-  "i18next": 27.0.1
-  "i18next-icu": 2.7.0
-  "i18next-resources-to-backend": 1.2.4
+  "i18next": 27.2.4
+  "i18next-icu": 2.7.1
+  "i18next-resources-to-backend": 1.3.0
   "ioredis": "6.0.0"
   "is-emoji-supported": "0.0.5"
   "isbot": "5.2.3"
   "jscodeshift": "17.4.0"
-  "jsdom": 31.0.0
+  "jsdom": 31.0.1
   "jsx-dom-cjs": "8.1.6"
   "linkifyjs": "4.4.0"
-  "lint-staged": 17.6.0
+  "lint-staged": 17.6.2
   "lodash-es": "4.18.1"
   "lowlight": "3.3.0"
-  "lucide-react": 1.70.0
-  "mobx": "7.1.5"
-  "mobx-react": "10.0.3"
+  "lucide-react": 1.77.0
+  "mobx": "7.1.7"
+  "mobx-react": "10.0.4"
   "mobx-utils": "6.1.1"
   "next-themes": "0.4.6"
-  "oxfmt": "0.78.0"
-  "oxlint": "1.93.0"
+  "oxfmt": "0.79.0"
+  "oxlint": "1.94.0"
   "pdf-parse": "2.4.5"
-  "postcss": 8.5.32
+  "postcss": 8.5.33
   "postcss-cli": "12.0.0"
   "postcss-nested": "9.0.1"
   "prosemirror-codemark": "0.4.2"
   "react": "19.3.1"
   "react-dom": "19.3.1"
   "react-docgen": "8.0.4"
-  "react-dropzone": 20.2.0
-  "react-fast-compare": "3.2.2"
-  "react-hook-form": "7.91.0"
-  "react-i18next": "18.0.1"
+  "react-dropzone": 20.2.1
+  "react-fast-compare": "3.2.4"
+  "react-hook-form": "7.92.0"
+  "react-i18next": "18.0.3"
   "react-is": "19.3.1"
   "react-markdown": "10.1.0"
   "react-masonry-component": "6.3.0"
   "react-pdf-html": "2.1.5"
-  "react-router": 8.5.1
-  "recharts": "3.10.1"
+  "react-router": 8.5.2
+  "recharts": "3.11.0"
   "reflect-metadata": "0.2.2"
   "rehype-parse": "9.0.1"
   "rehype-remark": "10.0.1"
   "remark-gfm": "4.0.1"
   "remark-stringify": "11.0.0"
   # 2.18.1 includes the upstream security fixes and follow-up stack-overflow fix.
-  "sanitize-html": "2.18.1"
-  "serve": 14.2.7
+  "sanitize-html": "2.18.2"
+  "serve": 14.2.8
   "sharp": "0.35.5"
-  "smooth-scroll-into-view-if-needed": "2.0.2"
-  "storybook": 10.6.6
+  "smooth-scroll-into-view-if-needed": "2.1.2"
+  "storybook": 10.6.8
   "swr": "2.5.1"
-  "tailwind-merge": "3.7.0"
+  "tailwind-merge": "3.7.1"
   "tailwindcss": 4.3.5
   "tippy.js": "6.3.7"
   "tiptap-markdown": "0.9.0"
   "tsdown": 0.23.7
   "tsx": "4.23.15"
-  "turbo": "2.11.10"
+  "turbo": "2.11.13"
   "typescript": 7.0.2
   "unified": "11.0.5"
   "use-font-face-observer": "1.3.0"
   "uuid": "14.0.3"
   # Security fix for bundled launch-editor command injection.
-  "vite": "8.3.7"
-  "vitest": 5.1.0
+  "vite": "8.3.8"
+  "vitest": 5.1.1
   "winston": "3.19.0"
-  "ws": "8.22.2"
+  "ws": "8.23.0"
   "y-indexeddb": "9.0.12"
   "y-prosemirror": "1.3.7"
   "y-protocols": "1.0.7"
   "yjs": "13.6.33"
   "zod": "4.6.7"
-  "@blueprintjs/core": 6.22.0
+  "@blueprintjs/core": 6.23.2
   "@blueprintjs/popover2": "2.1.32"
   "@headlessui/react": "2.2.10"
   "@popperjs/core": "2.11.8"
   "@types/react-color": "3.0.13"
   "@base-ui-components/react": 1.0.0-rc.0
-  framer-motion: "14.11.1"
+  framer-motion: "14.14.0"
   react-color: 2.19.3
   react-day-picker: 10.0.2
   react-popper: 2.3.0
 
   "@sesamecare-oss/redlock": "1.4.0"
-  "@tiptap/extensions": 3.33.0
-  "@tiptap/y-tiptap": 3.2.0
+  "@tiptap/extensions": 3.35.0
+  "@tiptap/y-tiptap": 3.3.1
   "happy-dom": "21.0.4"
-  "prosemirror-markdown": 1.13.9
+  "prosemirror-markdown": 1.14.0
   "vite-tsconfig-paths": "6.1.1"
 
 
@@ -220,39 +220,39 @@ overrides:
   "@base-ui/react": "catalog:"
   "@tiptap/starter-kit": "catalog:"
   "express": "5.3.0"
-  "mdast-util-to-hast": "13.2.1"
+  "mdast-util-to-hast": "13.2.2"
   "valibot": "1.5.0"
-  "glob": "14.0.4"
-  "brace-expansion": "5.0.12"
+  "glob": "14.0.6"
+  "brace-expansion": "5.0.13"
   "nanoid": "6.0.2"
   "esbuild": "0.28.2"
-  "@babel/core": "8.1.0"
-  "@babel/helpers": "8.1.0"
-  "@babel/runtime": "8.1.0"
+  "@babel/core": "8.1.3"
+  "@babel/helpers": "8.1.3"
+  "@babel/runtime": "8.1.3"
   "chokidar": "6.0.0"
-  "prosemirror-view": "1.42.9"
+  "prosemirror-view": "1.43.0"
   "prosemirror-model": "1.25.13"
   "@types/express": "5.0.6"
   "typescript": "catalog:"
-  "vite": "8.3.7"
+  "vite": "8.3.8"
   "qs": "6.17.1"
   "diff": "9.0.0"
-  "webpack": "5.112.2"
+  "webpack": "5.113.0"
   "lodash-es": "catalog:"
   "lodash": "4.18.1"
   "markdown-it": "15.0.3"
-  "rollup": "4.68.2"
-  "minimatch": "11.0.5"
+  "rollup": "4.68.8"
+  "minimatch": "11.0.9"
   "serialize-javascript": "7.1.4"
   "ajv": "8.20.0"
-  "undici": "8.12.4"
+  "undici": "8.13.1"
   "flatted": "3.4.4"
   "picomatch": "4.0.7"
   "yaml": "2.9.1"
   "path-to-regexp": "9.0.0"
   "defu": "6.1.7"
-  "postcss": "8.5.32"
-  "postcss-selector-parser": "7.2.0"
+  "postcss": "8.5.33"
+  "postcss-selector-parser": "7.2.1"
   "axios": "catalog:"
   "follow-redirects": "1.16.3"
   "uuid": "catalog:"
@@ -263,28 +263,28 @@ overrides:
   "tmp": "0.2.7"
   "form-data": "4.0.6"
   "ws": "catalog:"
-  "@opentelemetry/core": "3.1.0"
-  "@opentelemetry/resources": "3.1.0"
+  "@opentelemetry/core": "3.1.1"
+  "@opentelemetry/resources": "3.1.1"
   "@opentelemetry/sdk-trace-base": "2.12.0"
   "morgan": "1.12.1"
-  "browserslist": "4.29.5"
+  "browserslist": "4.29.6"
   "toml": "5.0.1"
   "compression": "catalog:"
   "proxy-addr": "2.0.8"
-  "source-map-js": "1.2.2"
+  "source-map-js": "1.2.4"
   "tinypool": "2.2.0"
   "happy-dom": "21.0.4"
   "tar-fs": "3.1.3"
   "prosemirror-changeset": "2.4.6"
-  "prosemirror-history": "1.5.1"
-  "prosemirror-inputrules": "1.5.1"
-  "prosemirror-markdown": "1.13.9"
+  "prosemirror-history": "1.5.2"
+  "prosemirror-inputrules": "1.7.0"
+  "prosemirror-markdown": "1.14.0"
   "prosemirror-menu": "1.3.2"
   "prosemirror-state": "1.4.4"
   "prosemirror-tables": "1.8.5"
-  "prosemirror-transform": "1.12.5"
-  "@tiptap/extension-bubble-menu": "3.33.0"
-  "@tiptap/extension-floating-menu": "3.33.0"
+  "prosemirror-transform": "1.12.7"
+  "@tiptap/extension-bubble-menu": "3.35.0"
+  "@tiptap/extension-floating-menu": "3.35.0"
   "ioredis": "catalog:"
   "zod": "catalog:"
   "mobx": "catalog:"
@@ -292,39 +292,39 @@ overrides:
 
   # Keep the Babel toolchain on the same major as its core and runtime.
   "@babel/code-frame": "8.0.6"
-  "@babel/generator": "8.1.0"
+  "@babel/generator": "8.1.3"
   "@babel/helper-annotate-as-pure": "8.0.0"
   "@babel/helper-create-class-features-plugin": "8.0.10"
   "@babel/helper-globals": "8.0.6"
-  "@babel/helper-member-expression-to-functions": "8.0.5"
+  "@babel/helper-member-expression-to-functions": "8.1.2"
   "@babel/helper-module-imports": "8.0.0"
-  "@babel/helper-module-transforms": "8.1.0"
+  "@babel/helper-module-transforms": "8.1.3"
   "@babel/helper-optimise-call-expression": "8.0.0"
   "@babel/helper-plugin-utils": "8.0.1"
   "@babel/helper-replace-supers": "8.0.1"
   "@babel/helper-skip-transparent-expression-wrappers": "8.1.0"
-  "@babel/helper-string-parser": "8.0.8"
+  "@babel/helper-string-parser": "8.1.3"
   "@babel/helper-validator-identifier": "8.0.6"
   "@babel/helper-validator-option": "8.0.0"
-  "@babel/parser": "8.1.0"
+  "@babel/parser": "8.1.3"
   "@babel/plugin-syntax-flow": "8.0.1"
   "@babel/plugin-syntax-jsx": "8.0.1"
   "@babel/plugin-syntax-typescript": "8.0.3"
   "@babel/plugin-transform-class-properties": "8.0.1"
   "@babel/plugin-transform-flow-strip-types": "8.0.1"
-  "@babel/plugin-transform-modules-commonjs": "8.0.1"
+  "@babel/plugin-transform-modules-commonjs": "8.1.3"
   "@babel/plugin-transform-nullish-coalescing-operator": "8.0.1"
   "@babel/plugin-transform-optional-chaining": "8.0.5"
   "@babel/plugin-transform-private-methods": "8.0.1"
-  "@babel/plugin-transform-typescript": "8.0.6"
+  "@babel/plugin-transform-typescript": "8.1.3"
   "@babel/preset-flow": "8.0.1"
   "@babel/preset-typescript": "8.0.7"
-  "@babel/register": "8.0.6"
-  "@babel/template": "8.0.0"
-  "@babel/traverse": "8.1.0"
-  "@babel/types": "8.1.0"
+  "@babel/register": "8.1.2"
+  "@babel/template": "8.1.2"
+  "@babel/traverse": "8.1.3"
+  "@babel/types": "8.1.3"
   # The Webpack TypeScript checker uses the schema-utils validate API retained in v4.
-  "schema-utils": "4.8.3"
+  "schema-utils": "4.8.5"
 
 allowBuilds:
   "@parcel/watcher": true
@@ -408,6 +408,10 @@ minimumReleaseAgeExclude:
   - react-i18next@18.0.1
   - rolldown@1.2.18
   - vite@8.3.7
+  - "@tanstack/react-virtual@3.14.28"
+  - "@tanstack/virtual-core@3.19.13"
+  - i18next@27.2.4
+  - lint-staged@17.6.2
 
 
 peerDependencyRules:
@@ -422,7 +426,7 @@ peerDependencyRules:
     "use-font-face-observer>react": "19"
 
 patchedDependencies:
-  '@storybook/react-vite@10.6.6': patches/@storybook__react-vite@10.6.6.patch
+  '@storybook/react-vite@10.6.8': patches/@storybook__react-vite@10.6.8.patch
   jscodeshift@17.4.0: patches/jscodeshift@17.4.0.patch
   react-docgen@8.0.4: patches/react-docgen@8.0.4.patch
   react-transition-group@4.4.5: patches/react-transition-group@4.4.5.patch

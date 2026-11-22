@@ -66,7 +66,7 @@
     "react-dom": "catalog:",
     "react-dropzone": "catalog:",
     "react-fast-compare": "catalog:",
-    "react-hook-form": "7.91.0",
+    "react-hook-form": "7.92.0",
     "react-is": "catalog:",
     "react-markdown": "catalog:",
     "react-masonry-component": "catalog:",
@@ -85,7 +85,7 @@
     "@react-router/dev": "catalog:",
     "@tailwindcss/postcss": "catalog:",
     "@tailwindcss/typography": "catalog:",
-    "@testing-library/jest-dom": "7.0.1",
+    "@testing-library/jest-dom": "8.0.0",
     "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "catalog:",
     "@types/lodash-es": "catalog:",
@@ -97,6 +97,6 @@
     "happy-dom": "21.0.4",
     "typescript": "catalog:",
     "vite": "catalog:",
-    "vitest": "5.1.0"
+    "vitest": "5.1.1"
   }
 }

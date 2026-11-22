@@ -10,7 +10,7 @@ dependencies = [
     "djangorestframework==3.18.3",
     # postgres (the psycopg implementation comes from a group: psycopg-c in
     # production, psycopg-binary in dev/test)
-    "psycopg==3.3.8",
+    "psycopg==3.3.9",
     "dj-database-url==3.1.2",
     # redis
     "redis==8.1.0",
@@ -24,7 +24,7 @@ dependencies = [
     # file serve
     "whitenoise==6.12.0",
     # fake data
-    "faker==40.44.0",
+    "faker==40.63.0",
     # filters
     "django-filter==26.2",
     # json model
@@ -38,10 +38,10 @@ dependencies = [
     # sockets
     "channels==4.3.2",
     # ai
-    "any-llm-sdk==1.47.0",
-    "openai==3.46.0",
+    "any-llm-sdk==1.53.1",
+    "openai==3.57.0",
     # slack
-    "slack-sdk==3.46.0",
+    "slack-sdk==3.48.0",
     # apm
     "scout-apm==4.1.0",
     # xlsx generation
@@ -53,18 +53,18 @@ dependencies = [
     # crypto
     "cryptography==50.0.2",
     # multi-factor authentication (TOTP)
-    "pyotp==2.10.0",
+    "pyotp==2.12.1",
     # multi-factor authentication (WebAuthn)
     "webauthn==3.0.1",
     # html validator
     "lxml==6.1.3",
     # s3
-    "boto3==1.43.126",
+    "boto3==1.44.9",
     # http client (pinned to address CVE-2026-44431 and CVE-2026-44432)
     "urllib3==2.8.0",
     # certifi arrives transitively via requests/httpx; pin the current bundle that
     # drops the compromised emSign ECC Root CA - G3 (GHSA-6q48-6c7w-9gw2)
-    "certifi==2026.10.23",
+    "certifi==2026.11.20",
     # requests — used directly for webhook delivery & link unfurling; pinned to
     # >=2.32 for the get_connection_with_tls_context adapter hook (SSRF IP pinning)
     "requests==2.34.2",
@@ -83,7 +83,7 @@ dependencies = [
     # OpenAPI Specification
     "drf-spectacular==0.30.0",
     # html sanitizer
-    "nh3==0.3.7",
+    "nh3==0.3.8",
     "channels-redis==4.3.0",
 ]
 
@@ -92,21 +92,21 @@ dependencies = [
 #   uv sync --no-default-groups --group production
 production = [
     # server
-    "gunicorn==26.2.0",
+    "gunicorn==27.0.1",
     # postgres C implementation, built from source (needs pg_config and a compiler)
-    "psycopg-c==3.3.8",
+    "psycopg-c==3.3.9",
 ]
 dev = [
     # postgres prebuilt wheel, so local setups never compile psycopg-c
-    "psycopg-binary==3.3.8",
+    "psycopg-binary==3.3.9",
     # debug toolbar
     "django-debug-toolbar==8.0.0",
     # formatter
-    "ruff==0.17.4",
+    "ruff==0.17.6",
 ]
 test = [
     # postgres prebuilt wheel (also in dev, so either group works on its own)
-    "psycopg-binary==3.3.8",
+    "psycopg-binary==3.3.9",
     # test framework
     "pytest==9.2.0",
     "pytest-django==4.14.0",
@@ -115,14 +115,14 @@ test = [
     "pytest-mock==3.17.0",
     "factory-boy==3.3.3",
     "freezegun==1.5.5",
-    "coverage==7.17.2",
+    "coverage==7.17.4",
     "httpx==0.28.1",
 ]
 
 [tool.uv]
 # Every uv that touches uv.lock is this exact version: CI reads it via
 # setup-uv's version-file, and the Dockerfiles pin the same image. Bump all together.
-required-version = "==0.13.7"
+required-version = "==0.13.9"
 # The API is a Django app, not an installable package: uv only manages its
 # environment and never builds or installs the project itself.
 package = false
@@ -136,7 +136,7 @@ override-dependencies = [
     # django-celery-beat 2.9.0 declares Django<6.1 and cron-descriptor<2.
     # Its ORM scheduler, timezone handling, and description APIs are covered.
     "Django==6.1.3",
-    "cron-descriptor==2.2.1",
+    "cron-descriptor==2.3.5",
     # Celery 5.7.0 pins 2.9.0.post0; botocore 1.43.126 requires dateutil<3.
     # Celery ISO/DST helpers, botocore timestamps/credential refresh/S3
     # presigning, and Plane calendar recurrences/filter parsing are covered.

@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1.7
-FROM node:26.13.0-alpine3.24@sha256:8996bb5821d62a8fd9bb27c1cb07462f3fdce6e47d640c6a881ead0b064ce216 AS base
+FROM node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS base
 
 # Node 25+ no longer ships Corepack; install the workspace-pinned pnpm directly.
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PNPM_HOME/bin:$PATH"
-ARG PNPM_VERSION=12.15.0
+ARG PNPM_VERSION=12.21.0
 RUN npm install --global --allow-scripts=pnpm pnpm@${PNPM_VERSION}
 
 # *****************************************************************************
@@ -16,7 +16,7 @@ RUN apk update
 RUN apk add --no-cache libc6-compat
 # Set working directory
 WORKDIR /app
-ARG TURBO_VERSION=2.11.10
+ARG TURBO_VERSION=2.11.13
 RUN pnpm add --global turbo@${TURBO_VERSION}
 COPY . .
 RUN turbo prune --scope=live --docker

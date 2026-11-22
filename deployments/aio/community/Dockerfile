@@ -4,7 +4,7 @@ FROM --platform=$BUILDPLATFORM tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b83
 # **************************************************
 #  STAGE 0: Image Loading
 # **************************************************
-FROM node:26.13.0-alpine3.24@sha256:8996bb5821d62a8fd9bb27c1cb07462f3fdce6e47d640c6a881ead0b064ce216 AS node
+FROM node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS node
 
 FROM makeplane/plane-frontend:${PLANE_VERSION} AS web-img
 FROM makeplane/plane-backend:${PLANE_VERSION} AS backend-img
@@ -16,7 +16,7 @@ FROM makeplane/plane-proxy:${PLANE_VERSION} AS proxy-img
 # **************************************************
 #  STAGE 1: Runner
 # **************************************************
-FROM python:3.15.2-alpine3.24@sha256:a0f2e268f2ce8f3709611a90054ec6a8ae31f6251f5896b8648b9bb99835e30a AS runner
+FROM python:3.15.2-alpine3.24@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd AS runner
 
 WORKDIR /app
 
@@ -31,7 +31,7 @@ ARG APK_SECURITY_PATCH=2026-11-09
 RUN echo "apk-security-patch ${APK_SECURITY_PATCH}" && apk update && apk upgrade --no-cache --available
 
 # The node binary only links libstdc++ and libgcc_s from /usr/lib, so install
-# them from apk instead of copying node:26.13.0-alpine3.24's whole /usr/lib. That copy
+# them from apk instead of copying node:26.13.1-alpine3.24's whole /usr/lib. That copy
 # overwrote the libraries upgraded above (libcrypto, libssl, libz, libapk) with
 # node's copies from a different Alpine release, shipping unpatched versions
 # and breaking /sbin/apk.
@@ -52,7 +52,7 @@ COPY --from=node /usr/local/lib /usr/local/lib
 COPY --from=node /usr/local/include /usr/local/include
 COPY --from=node /usr/local/bin /usr/local/bin
 
-# The copy above re-introduces node:26.13.0-alpine3.24's npm, whose bundled dependencies
+# The copy above re-introduces node:26.13.1-alpine3.24's npm, whose bundled dependencies
 # carry known vulnerabilities (pacote, ip-address, brace-expansion, tar,
 # sigstore) -- the per-service images strip npm, so without this the AIO is the
 # only place they come back. npm is not needed at runtime: the space program in
