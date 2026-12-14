@@ -3,7 +3,7 @@ from plane.authentication.utils import mfa as mfa_utils
 from plane.db.models import MFADevice, User, UserMFA
 
 email = "admin@example.com".strip().lower()
-e2e_totp_secret = "JBSWY3DPEHPK3PXP"
+e2e_totp_secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
 
 try:
     user = User.objects.get(email=email)

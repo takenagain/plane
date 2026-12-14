@@ -8,7 +8,7 @@ import { generateE2eTotpCode } from "./totp";
 export const BASE_URL = process.env.PLAYWRIGHT_BASE_URL || process.env.BASE_URL || "http://localhost:3000";
 export const API_BASE_URL =
   process.env.E2E_API_BASE_URL || process.env.E2E_API_URL || process.env.PLAYWRIGHT_BASE_URL || BASE_URL;
-export const E2E_TOTP_SECRET = process.env.E2E_TOTP_SECRET || "JBSWY3DPEHPK3PXP";
+export const E2E_TOTP_SECRET = process.env.E2E_TOTP_SECRET || "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
 
 export const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL || "admin@example.com";
 export const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD || "TestPass123!";
@@ -130,7 +130,7 @@ user.save()
 from plane.authentication.utils import mfa as mfa_utils
 from plane.db.models import UserMFA, MFADevice
 
-e2e_totp_secret = "JBSWY3DPEHPK3PXP"
+e2e_totp_secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
 user_mfa, _ = UserMFA.objects.get_or_create(user=user)
 user_mfa.is_enabled = True
 user_mfa.save()

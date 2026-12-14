@@ -9,7 +9,7 @@ process.env.PLAYWRIGHT_BASE_URL = WEB_BASE_URL;
 process.env.BASE_URL = WEB_BASE_URL;
 process.env.E2E_API_BASE_URL = API_BASE_URL;
 process.env.E2E_COMPOSE_PROJECT = COMPOSE_PROJECT;
-process.env.E2E_TOTP_SECRET = process.env.E2E_TOTP_SECRET ?? "JBSWY3DPEHPK3PXP";
+process.env.E2E_TOTP_SECRET = process.env.E2E_TOTP_SECRET ?? "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
 
 export default defineConfig({
   testDir: "./tests",

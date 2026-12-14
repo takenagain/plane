@@ -49,9 +49,9 @@ jobs:
         with:
           # uv version comes from [tool.uv] required-version.
           version-file: "apps/api/pyproject.toml"
-          # Same patch release as the production image (Python 3.15.2);
+          # Same patch release as the production image (Python 3.15.3);
           # uv fetches the pinned runtime instead of the runner's system Python.
-          python-version: "3.15.2"
+          python-version: "3.15.3"
           enable-cache: true
           cache-dependency-glob: "apps/api/uv.lock"
 
