@@ -30,14 +30,15 @@ ENV GRPC_DEFAULT_SSL_ROOTS_FILE_PATH=/etc/ssl/certs/ca-certificates.crt
 ARG APK_SECURITY_PATCH=2026-11-09
 RUN echo "apk-security-patch ${APK_SECURITY_PATCH}" && apk update && apk upgrade --no-cache --available
 
-# The node binary only links libstdc++ and libgcc_s from /usr/lib, so install
-# them from apk instead of copying node:26.15.0-alpine3.24's whole /usr/lib. That copy
-# overwrote the libraries upgraded above (libcrypto, libssl, libz, libapk) with
-# node's copies from a different Alpine release, shipping unpatched versions
-# and breaking /sbin/apk.
+# The node binary links libstdc++, libgcc_s, and libatomic from /usr/lib, so
+# install them from apk instead of copying node:26.15.0-alpine3.24's whole
+# /usr/lib. That copy overwrote the libraries upgraded above (libcrypto,
+# libssl, libz, libapk) with node's copies from a different Alpine release,
+# shipping unpatched versions and breaking /sbin/apk.
 RUN apk add --no-cache \
     "libstdc++" \
     "libgcc" \
+    "libatomic" \
     "libpq" \
     "libxslt" \
     "xmlsec" \
