@@ -72,6 +72,8 @@
         "previous_exports": "წინა ექსპორტები",
         "export_separate_files": "მონაცემების ექსპორტი ცალკეულ ფაილებში",
         "exporting_projects": "პროექტის ექსპორტირება",
+        "all_projects": "ყველა პროექტი",
+        "export_all_projects": "ყველა პროექტის ექსპორტი",
         "format": "ფორმატი",
         "filters_info": "Apply filters to export specific work items based on your criteria.",
         "modal": {
@@ -152,6 +154,11 @@
         },
         "expired": "ვადაგასული",
         "not_used_yet": "ჯერ არ გამოყენებულა"
+      },
+      "ai_agent": {
+        "title": "AI აგენტი",
+        "heading": "AI აგენტი",
+        "description": "დააკონფიგურირეთ პროვაიდერი, მოდელი, ქცევა და არასავალდებულო სისტემური მოთხოვნა სამუშაო სივრცეში აგენტის გამოსაყენებლად."
       },
       "integrations": {
         "title": "Integrations"

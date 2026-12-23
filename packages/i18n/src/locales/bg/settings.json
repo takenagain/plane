@@ -94,7 +94,8 @@
       "assigned": "Възложени",
       "created": "Създадени",
       "subscribed": "Абонирани",
-      "activity": "Активност"
+      "activity": "Активност",
+      "time": "Отчетени часове"
     },
     "empty_state": {
       "activity": {

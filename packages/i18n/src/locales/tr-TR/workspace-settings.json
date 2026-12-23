@@ -158,7 +158,7 @@
       "ai_agent": {
         "title": "AI Agent",
         "heading": "AI Agent",
-        "description": "Configure provider, model, behavior, and optional system prompt for workspace-level agent usage."
+        "description": "Çalışma alanında agent kullanımı için sağlayıcıyı, modeli, davranışı ve isteğe bağlı sistem istemini yapılandırın."
       },
       "integrations": {
         "title": "Entegrasyonlar"

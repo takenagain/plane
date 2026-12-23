@@ -79,7 +79,7 @@ export const ExportForm = observer(function ExportForm(props: Props) {
   const { workspaceProjectIds, getProjectById } = useProject();
   const { t } = useTranslation();
   // form
-  const { handleSubmit, control, reset } = useForm<FormData>({
+  const { handleSubmit, control, reset, getValues } = useForm<FormData>({
     defaultValues: {
       provider: EXPORTERS_LIST[0],
       project: [],
@@ -106,6 +106,9 @@ export const ExportForm = observer(function ExportForm(props: Props) {
     onClose();
     reset();
   };
+
+  // Exports every project in the chosen format, whatever is picked in the project selector.
+  const handleExportAllProjects = () => ExportCSVToMail({ ...getValues(), project: [], multiple: true });
 
   async function ExportCSVToMail(formData: FormData) {
     setExportLoading(true);
@@ -201,7 +204,7 @@ export const ExportForm = observer(function ExportForm(props: Props) {
                               logo_props: project.logo_props,
                             };
                           }}
-                          placeholder="All projects"
+                          placeholder={t("workspace_settings.settings.exports.all_projects")}
                           // An empty selection exports every project, so it reads as a value.
                           emptyIsValue
                           className="w-fit"
@@ -292,6 +295,17 @@ export const ExportForm = observer(function ExportForm(props: Props) {
               disabled={exportLoading}
               onClick={handleClose}
               label={t("cancel")}
+            />
+            <Button
+              variant="secondary"
+              size="md"
+              stretch="auto"
+              type="button"
+              disabled={exportLoading}
+              onClick={() => {
+                void handleExportAllProjects();
+              }}
+              label={t("workspace_settings.settings.exports.export_all_projects")}
             />
             <Button
               variant="primary"

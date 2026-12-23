@@ -94,7 +94,8 @@
       "assigned": "Toegewezen",
       "created": "Aangemaakt",
       "subscribed": "Geabonneerd",
-      "activity": "Activiteit"
+      "activity": "Activiteit",
+      "time": "Geregistreerde uren"
     },
     "empty_state": {
       "activity": {

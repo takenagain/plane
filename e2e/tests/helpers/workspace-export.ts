@@ -3,7 +3,8 @@ import { expect } from "@playwright/test";
 import { API_BASE_URL, BASE_URL, signInAndEnsureWorkspace, signInViaApi, waitForPageLoad } from "./time-tracking";
 
 export const EXPORTS_HEADING = "Exports";
-export const EXPORT_ALL_PROJECTS_LABEL = "All projects";
+export const ALL_PROJECTS_LABEL = "All projects";
+export const EXPORT_ALL_PROJECTS_LABEL = "Export all projects";
 export const PREVIOUS_EXPORTS_HEADING = "Previous exports";
 export const EXPORT_SUCCESS_TITLE = "Export successful";
 
@@ -49,10 +50,7 @@ export async function waitForExportIssuesPost(page: Page, workspaceSlug: string)
 
 export async function clickExportAllProjects(page: Page): Promise<void> {
   const form = exportFormLocator(page);
-  const exportButton = form.getByRole("button", { name: "Export", exact: true });
-  await expect(page.getByRole("dialog").getByText(EXPORT_ALL_PROJECTS_LABEL, { exact: true })).toBeVisible({
-    timeout: 15_000,
-  });
+  const exportButton = form.getByRole("button", { name: EXPORT_ALL_PROJECTS_LABEL, exact: true });
   await expect(exportButton).toBeEnabled();
   await exportButton.click();
 }
@@ -97,7 +95,10 @@ export async function assertExportFormVisible(page: Page): Promise<void> {
   await expect(page.getByRole("dialog").getByText("Exporting project", { exact: false })).toBeVisible();
   await expect(page.getByRole("dialog").getByText("Format", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Export", exact: true })).toBeVisible();
-  await expect(page.getByRole("dialog").getByText(EXPORT_ALL_PROJECTS_LABEL, { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog").getByText(ALL_PROJECTS_LABEL, { exact: true })).toBeVisible();
+  await expect(
+    exportFormLocator(page).getByRole("button", { name: EXPORT_ALL_PROJECTS_LABEL, exact: true })
+  ).toBeVisible();
 }
 
 export async function assertExportHistorySection(page: Page): Promise<void> {

@@ -72,6 +72,8 @@
         "previous_exports": "Eerdere exports",
         "export_separate_files": "De gegevens naar afzonderlijke bestanden exporteren",
         "exporting_projects": "Project exporteren",
+        "all_projects": "Alle projecten",
+        "export_all_projects": "Alle projecten exporteren",
         "format": "Formaat",
         "filters_info": "Pas filters toe om specifieke werkitems te exporteren op basis van je criteria.",
         "modal": {
@@ -152,6 +154,11 @@
         },
         "expired": "Verlopen",
         "not_used_yet": "Nog niet gebruikt"
+      },
+      "ai_agent": {
+        "title": "AI-agent",
+        "heading": "AI-agent",
+        "description": "Configureer de provider, het model, het gedrag en een optionele systeemprompt voor het gebruik van de agent in de werkruimte."
       },
       "integrations": {
         "title": "Integraties"

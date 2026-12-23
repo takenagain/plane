@@ -94,7 +94,8 @@
       "assigned": "მინიჭებული",
       "created": "შექმნილი",
       "subscribed": "გამოწერილი",
-      "activity": "აქტივობა"
+      "activity": "აქტივობა",
+      "time": "აღრიცხული საათები"
     },
     "empty_state": {
       "activity": {
