@@ -18,8 +18,8 @@ from django.utils import timezone
 from django.db.models import Count, Prefetch, Q
 
 # Module imports
-from plane.app.permissions import ROLE
-from plane.db.models import ExporterHistory, Issue, IssueComment, IssueRelation, IssueSubscriber, Project
+from plane.app.permissions import ROLE, visible_relation_prefetches
+from plane.db.models import ExporterHistory, Issue, IssueAssignee, IssueComment, IssueSubscriber, Project
 from plane.settings.storage import S3Storage
 from plane.utils.exception_logger import log_exception
 from plane.utils.porters.exporter import DataExporter
@@ -132,7 +132,10 @@ def issue_export_task(
                 "labels",
                 "issue_cycle__cycle",
                 "issue_module__module",
-                "assignees",
+                Prefetch(
+                    "issue_assignee",
+                    queryset=IssueAssignee.objects.select_related("assignee"),
+                ),
                 "issue_link",
                 Prefetch(
                     "issue_subscribers",
@@ -142,14 +145,7 @@ def issue_export_task(
                     "issue_comments",
                     queryset=IssueComment.objects.select_related("actor").order_by("created_at"),
                 ),
-                Prefetch(
-                    "issue_relation",
-                    queryset=IssueRelation.objects.select_related("related_issue", "related_issue__project"),
-                ),
-                Prefetch(
-                    "issue_related",
-                    queryset=IssueRelation.objects.select_related("issue", "issue__project"),
-                ),
+                *visible_relation_prefetches(exporter_instance.initiated_by_id),
                 Prefetch(
                     "parent",
                     queryset=Issue.objects.select_related("type", "project"),

@@ -79,7 +79,7 @@ export const ExportForm = observer(function ExportForm(props: Props) {
   const { workspaceProjectIds, getProjectById } = useProject();
   const { t } = useTranslation();
   // form
-  const { handleSubmit, control, setValue, getValues, reset } = useForm<FormData>({
+  const { handleSubmit, control, reset } = useForm<FormData>({
     defaultValues: {
       provider: EXPORTERS_LIST[0],
       project: [],
@@ -91,22 +91,16 @@ export const ExportForm = observer(function ExportForm(props: Props) {
   // derived values
   const hasProjects = workspaceProjectIds && workspaceProjectIds.length > 0;
   const isMember = allowPermissions([EUserPermissions.ADMIN, EUserPermissions.MEMBER], EUserPermissionsLevel.WORKSPACE);
-  const wsProjectIdsWithCreatePermisisons = projectsWithCreatePermissions
+  const wsProjectIdsWithCreatePermissions = projectsWithCreatePermissions
     ? intersection(workspaceProjectIds, Object.keys(projectsWithCreatePermissions))
     : [];
-  const wsProjectIdsWithCreatePermissionsSet = new Set(wsProjectIdsWithCreatePermisisons);
+  const wsProjectIdsWithCreatePermissionsSet = new Set(wsProjectIdsWithCreatePermissions);
   const exporterOptions = EXPORTERS_LIST.map((service) => ({
     label: t(service.i18n_title),
     value: service.provider,
   }));
 
   // handlers
-  async function handleExportAllProjects() {
-    setValue("project", []);
-    setValue("multiple", true);
-    await ExportCSVToMail({ ...getValues(), project: [], multiple: true });
-  }
-
   const handleClose = () => {
     if (exportLoading) return;
     onClose();
@@ -291,7 +285,7 @@ export const ExportForm = observer(function ExportForm(props: Props) {
           </DialogMain>
           <DialogActions>
             <Button
-              variant="ghost"
+              variant="secondary"
               size="md"
               stretch="auto"
               type="button"

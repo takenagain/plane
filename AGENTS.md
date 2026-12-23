@@ -39,6 +39,7 @@
 - **Monorepo enforcement**: Use pnpm `catalog:` entries in `pnpm-workspace.yaml` and `pnpm.overrides` in the root `package.json` to enforce pins consistently across the monorepo.
 - **After security bumps**: Run `pnpm install`, verify the lockfile, then run `pnpm check`.
 - **Python**: Pin with `==` in requirements files.
+
 ## Migrations
 
 - Generate migrations with `uv run python manage.py makemigrations <app> -n <name>`. The command also rewrites `apps/api/migrations_lockfile.txt`; commit it with the migration and never edit it by hand
@@ -60,6 +61,14 @@ See `apps/api/tests/RUNNING_TESTS.md` for the full walkthrough and troubleshooti
 ## Translations
 
 Strings live in `packages/i18n/src/locales/<lang>/<namespace>.json`; `en` is the source of truth and every locale must have the same keys. Use the `translate` skill when changing locale files, and run `pnpm --filter=@plane/i18n sync:check` (CI runs it with `--ci`).
+
+### Hardcoded strings
+
+`pnpm --filter=@plane/i18n check:hardcoded` fails a PR that adds user-facing strings bypassing `t()` in `apps/web`, `apps/admin`, `apps/space` or `packages/*` (JSX text, attributes such as `placeholder`/`title`/`label`, and object props such as `title`/`message`/`description`). It compares the PR's changed files, taken together, with their versions on the base branch, so existing strings, moved or renamed files and removed strings never fail it. Rewording an existing hardcoded string counts as adding one.
+
+- For a string that must not be translated (a standalone product name such as `Wiki` or `Argus`, code samples), add `// i18n-ignore: <reason>` on the same line or on a comment-only line directly above (inside JSX children use `{/* i18n-ignore: <reason> */}`: a bare `//` there is text that renders on screen, and the check does not honour it). A marker covers one string: on a line with several, it covers none, so put each string that must not be translated on its own line. A product name inside a sentence still goes through `t()`; keep it untranslated via the Do-Not-Translate glossary in the `translate` skill. The reason is required: a marker without one is not honoured.
+- For a string that should be translated but cannot be in this PR (a hotfix, copy that is not final), a maintainer adds the `i18n-hardcoded-ok` label. The check then lists the new strings as a warning and passes. Do not use `i18n-ignore` for this: it hides the string from the cleanup report.
+- `pnpm --filter=@plane/i18n hardcoded:check` prints the remaining hardcoded strings by package.
 
 ## Pull requests
 

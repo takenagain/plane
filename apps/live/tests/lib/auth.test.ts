@@ -79,4 +79,23 @@ describe("onAuthenticate page authorization", () => {
     expect(context.projectId).toBe("real-project");
     expect(connectionConfig.readOnly).toBe(true);
   });
+
+  it("marks the socket authenticated only after the page check passes", async () => {
+    const markAuthenticated = vi.fn();
+    const args = (context: object) =>
+      ({
+        requestHeaders: new Headers(),
+        requestParameters: new URLSearchParams({ workspaceSlug: "ws", documentType: "project_page" }),
+        context: context as HocusPocusServerContext,
+        token: JSON.stringify({ id: "user-1", cookie: "session=abc" }),
+        documentName: PAGE_ID,
+        connectionConfig: { readOnly: false },
+      }) as unknown as Parameters<typeof onAuthenticate>[0];
+    getPageAccess.mockRejectedValue(new AppError("Page not found", { statusCode: 404 }));
+    await expect(onAuthenticate(args({ markAuthenticated }))).rejects.toBeDefined();
+    expect(markAuthenticated).not.toHaveBeenCalled();
+    getPageAccess.mockResolvedValue({ project_id: "p", read_only: false });
+    await onAuthenticate(args({ markAuthenticated }));
+    expect(markAuthenticated).toHaveBeenCalledOnce();
+  });
 });

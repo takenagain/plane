@@ -37,6 +37,7 @@ class Page(BaseModel):
     access = models.PositiveSmallIntegerField(choices=((0, "Public"), (1, "Private")), default=0)
     color = models.CharField(max_length=255, blank=True)
     labels = models.ManyToManyField("db.Label", blank=True, related_name="pages", through="db.PageLabel")
+    # Upstream removed page nesting. This fork keeps it for wiki pages only; project pages are flat.
     parent = models.ForeignKey(
         "self",
         on_delete=models.CASCADE,
