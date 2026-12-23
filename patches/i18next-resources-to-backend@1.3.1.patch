@@ -1,0 +1,10 @@
+diff --git a/dist/esm/index.js b/dist/esm/index.js
+index f05b3c0..389073b 100644
+--- a/dist/esm/index.js
++++ b/dist/esm/index.js
+@@ -1,4 +1,4 @@
+-import _typeof from '@babel/runtime/helpers/esm/typeof';
++import _typeof from '@babel/runtime/helpers/typeof';
+ 
+ var UNSAFE_KEYS = ['__proto__', 'constructor', 'prototype'];
+ var isSafeIdentifier = function isSafeIdentifier(v, allowSlash) {

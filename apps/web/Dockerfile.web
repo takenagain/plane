@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1.7
-FROM node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS base
+FROM node:26.15.1-alpine3.25@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS base
 
 # Node 25+ no longer ships Corepack; install the workspace-pinned pnpm directly.
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PNPM_HOME/bin:$PATH"
-ARG PNPM_VERSION=12.21.0
+ARG PNPM_VERSION=12.30.1
 RUN npm install --global --allow-scripts=pnpm pnpm@${PNPM_VERSION}
 
 # *****************************************************************************
@@ -15,7 +15,7 @@ RUN apk add --no-cache libc6-compat
 # Set working directory
 WORKDIR /app
 
-ARG TURBO_VERSION=2.11.13
+ARG TURBO_VERSION=2.11.17
 RUN pnpm add --global turbo@${TURBO_VERSION}
 COPY . .
 
@@ -74,7 +74,7 @@ RUN pnpm turbo run build --filter=web
 # *****************************************************************************
 # STAGE 3: Serve with Caddy
 # *****************************************************************************
-FROM caddy:2.11.9-builder-alpine@sha256:646fee578e680989ca5c7fd1ce6f1de574d19fd71ef2221810cc0510a9f40c86 AS caddy-builder
+FROM caddy:2.11.9-builder-alpine@sha256:9b3b78b3c3217d80a9c3b1ed0bef225f88a08b13b6ab49d2acb9c25236ce2d8b AS caddy-builder
 
 RUN XCADDY_SKIP_CLEANUP=1 xcaddy build \
     --with github.com/mholt/caddy-ratelimit@v0.1.0
@@ -90,26 +90,26 @@ RUN XCADDY_SKIP_CLEANUP=1 xcaddy build \
 # go-jose v4 is also Caddy's own pin; keep its stable release pinned explicitly.
 # klauspost/compress v1.20.2 fixes CVE-2026-116591 (zstd DoS).
 RUN cd "$(find /tmp -maxdepth 1 -name 'buildenv_*' -type d | head -1)" && \
-    go get golang.org/x/crypto@v0.60.0 && \
-    go get golang.org/x/net@v0.64.0 && \
-    go get golang.org/x/text@v0.44.0 && \
-    go get google.golang.org/grpc@v1.85.0 && \
-    go get go.opentelemetry.io/otel@v1.47.0 && \
-    go get go.opentelemetry.io/otel/sdk@v1.47.0 && \
+    go get golang.org/x/crypto@v0.62.0 && \
+    go get golang.org/x/net@v0.65.0 && \
+    go get golang.org/x/text@v0.45.0 && \
+    go get google.golang.org/grpc@v1.86.0 && \
+    go get go.opentelemetry.io/otel@v1.48.0 && \
+    go get go.opentelemetry.io/otel/sdk@v1.48.0 && \
     go get github.com/go-jose/go-jose/v4@v4.1.9 && \
-    go get github.com/klauspost/compress@v1.20.2 && \
+    go get github.com/klauspost/compress@v1.21.0 && \
     go mod tidy && \
     go build -o /usr/bin/caddy -ldflags "-w -s" -trimpath .
 
 # `go get` resolves a module backwards rather than failing when pins conflict,
 # so assert the binary really carries the pinned grpc: a silent downgrade must
 # fail the build instead of shipping a caddy that only looks patched.
-RUN go version -m /usr/bin/caddy | grep -qE 'google\.golang\.org/grpc[[:space:]]v1\.85\.0[[:space:]]' \
+RUN go version -m /usr/bin/caddy | grep -qE 'google\.golang\.org/grpc[[:space:]]v1\.86\.0[[:space:]]' \
     || { echo "caddy was not built against the pinned grpc -- check the go get floors" >&2; exit 1; }
-RUN go version -m /usr/bin/caddy | grep -qE 'github\.com/klauspost/compress[[:space:]]v1\.20\.2[[:space:]]' \
+RUN go version -m /usr/bin/caddy | grep -qE 'github\.com/klauspost/compress[[:space:]]v1\.21\.0[[:space:]]' \
     || { echo "caddy was not built against compress v1.20.2 -- check the go get floors" >&2; exit 1; }
-RUN go version -m /usr/bin/caddy | grep -qE 'golang\.org/x/net[[:space:]]v0\.64\.0[[:space:]]' \
-    || { echo "caddy was not built against x/net v0.64.0 -- check the go get floors" >&2; exit 1; }
+RUN go version -m /usr/bin/caddy | grep -qE 'golang\.org/x/net[[:space:]]v0\.65\.0[[:space:]]' \
+    || { echo "caddy was not built against x/net v0.65.0 -- check the go get floors" >&2; exit 1; }
 
 FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS production
 
@@ -117,7 +117,7 @@ FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20f
 # OS security updates too: --available forces reinstall from the current repos;
 # bump APK_SECURITY_PATCH to bust buildx's cached layer (keyed on this command
 # string), otherwise a rebuild silently re-ships the old packages.
-ARG APK_SECURITY_PATCH=2026-12-21
+ARG APK_SECURITY_PATCH=2026-12-23
 RUN echo "apk-security-patch ${APK_SECURITY_PATCH}" && apk update && apk upgrade --no-cache --available && apk add --no-cache curl && rm -rf /var/cache/apk/*
 
 COPY --from=caddy-builder /usr/bin/caddy /usr/bin/caddy

@@ -4,7 +4,7 @@ FROM --platform=$BUILDPLATFORM tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b83
 # **************************************************
 #  STAGE 0: Image Loading
 # **************************************************
-FROM node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS node
+FROM node:26.15.1-alpine3.25@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS node
 
 FROM makeplane/plane-frontend:${PLANE_VERSION} AS web-img
 FROM makeplane/plane-backend:${PLANE_VERSION} AS backend-img
@@ -16,7 +16,7 @@ FROM makeplane/plane-proxy:${PLANE_VERSION} AS proxy-img
 # **************************************************
 #  STAGE 1: Runner
 # **************************************************
-FROM python:3.15.2-alpine3.24@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd AS runner
+FROM python:3.15.3-alpine3.25@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b AS runner
 
 WORKDIR /app
 
@@ -27,11 +27,11 @@ ENV GRPC_DEFAULT_SSL_ROOTS_FILE_PATH=/etc/ssl/certs/ca-certificates.crt
 # OS security updates. --available forces reinstall from the current repos;
 # bump APK_SECURITY_PATCH to bust buildx's cached layer (keyed on this command
 # string), otherwise a rebuild silently re-ships the old packages.
-ARG APK_SECURITY_PATCH=2026-12-21
+ARG APK_SECURITY_PATCH=2026-12-23
 RUN echo "apk-security-patch ${APK_SECURITY_PATCH}" && apk update && apk upgrade --no-cache --available
 
 # The node binary only links libstdc++ and libgcc_s from /usr/lib, so install
-# them from apk instead of copying node:26.13.1-alpine3.24's whole /usr/lib. That copy
+# them from apk instead of copying node:26.15.1-alpine3.25's whole /usr/lib. That copy
 # overwrote the libraries upgraded above (libcrypto, libssl, libz, libapk) with
 # node's copies from a different Alpine release, shipping unpatched versions
 # and breaking /sbin/apk.
@@ -52,7 +52,7 @@ COPY --from=node /usr/local/lib /usr/local/lib
 COPY --from=node /usr/local/include /usr/local/include
 COPY --from=node /usr/local/bin /usr/local/bin
 
-# The copy above re-introduces node:26.13.1-alpine3.24's npm, whose bundled dependencies
+# The copy above re-introduces node:26.15.1-alpine3.25's npm, whose bundled dependencies
 # carry known vulnerabilities (pacote, ip-address, brace-expansion, tar,
 # sigstore) -- the per-service images strip npm, so without this the AIO is the
 # only place they come back. npm is not needed at runtime: the space program in

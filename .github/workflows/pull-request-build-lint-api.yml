@@ -51,12 +51,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # uv version comes from [tool.uv] required-version.
           version-file: "apps/api/pyproject.toml"
-          # Same patch release as the production image (Python 3.15.2).
-          python-version: "3.15.2"
+          # Same patch release as the production image (Python 3.15.3).
+          python-version: "3.15.3"
           enable-cache: true
           cache-dependency-glob: "apps/api/uv.lock"
       # Only the dev group (ruff) is needed to lint. --locked still fails the
@@ -80,7 +80,7 @@ jobs:
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     services:
       postgres:
-        image: postgres:19.0-alpine3.24@sha256:8b0ff4cdf221f0c53d7fcda681d3b461be725c492cd881c5ec9c0ad25023f188
+        image: postgres:19.0-alpine3.25@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
         env:
           POSTGRES_DB: plane
           POSTGRES_USER: plane
@@ -93,7 +93,7 @@ jobs:
           --health-timeout 5s
           --health-retries 6
       valkey:
-        image: valkey/valkey:9.2.0-alpine3.24@sha256:c8e2d17498838af5d91e12eb7c11220b3434a7b7131a333e3af52ad5e0b80882
+        image: valkey/valkey:9.2.2-alpine3.25@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
         ports:
           - 6379:6379
         options: >-
@@ -118,10 +118,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version-file: apps/api/pyproject.toml
-          python-version: "3.15.2"
+          python-version: "3.15.3"
           enable-cache: true
           cache-dependency-glob: apps/api/uv.lock
 

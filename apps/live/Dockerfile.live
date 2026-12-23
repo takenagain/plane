@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1.7
-FROM node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS base
+FROM node:26.15.1-alpine3.25@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS base
 
 # Node 25+ no longer ships Corepack; install the workspace-pinned pnpm directly.
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PNPM_HOME/bin:$PATH"
-ARG PNPM_VERSION=12.21.0
+ARG PNPM_VERSION=12.30.1
 RUN npm install --global --allow-scripts=pnpm pnpm@${PNPM_VERSION}
 
 # *****************************************************************************
@@ -16,7 +16,7 @@ RUN apk update
 RUN apk add --no-cache libc6-compat
 # Set working directory
 WORKDIR /app
-ARG TURBO_VERSION=2.11.13
+ARG TURBO_VERSION=2.11.17
 RUN pnpm add --global turbo@${TURBO_VERSION}
 COPY . .
 RUN turbo prune --scope=live --docker
@@ -56,7 +56,7 @@ WORKDIR /app
 # OS security updates. --available forces reinstall from the current repos;
 # bump APK_SECURITY_PATCH to bust buildx's cached layer (keyed on this command
 # string), otherwise a rebuild silently re-ships the old packages.
-ARG APK_SECURITY_PATCH=2026-12-21
+ARG APK_SECURITY_PATCH=2026-12-23
 RUN echo "apk-security-patch ${APK_SECURITY_PATCH}" && apk update && apk upgrade --no-cache --available
 
 # Remove go from Alpine APK database; not needed at runtime and carries stdlib CVEs

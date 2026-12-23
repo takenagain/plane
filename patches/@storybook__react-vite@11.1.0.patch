@@ -1,8 +1,8 @@
-diff --git a/dist/_node-chunks/react-docgen-VELPFO5O.js b/dist/_node-chunks/react-docgen-VELPFO5O.js
-index 4b4cc16..2fb271f 100644
---- a/dist/_node-chunks/react-docgen-VELPFO5O.js
-+++ b/dist/_node-chunks/react-docgen-VELPFO5O.js
-@@ -29,7 +29,7 @@ import * as TsconfigPaths from "tsconfig-paths";
+diff --git a/dist/_node-chunks/react-docgen-KJMPTLKY.js b/dist/_node-chunks/react-docgen-KJMPTLKY.js
+index 8cb4a9e..f433484 100644
+--- a/dist/_node-chunks/react-docgen-KJMPTLKY.js
++++ b/dist/_node-chunks/react-docgen-KJMPTLKY.js
+@@ -4844,7 +4844,7 @@ import {
  // src/plugins/docgen-handlers/actualNameHandler.ts
  import { utils } from "react-docgen";
  var { getNameOrValue, isReactForwardRefCall } = utils, actualNameHandler = function(documentation, componentDefinition) {
