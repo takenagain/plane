@@ -35,7 +35,6 @@ def _project_pages_queryset(request_user, workspace_slug: str, project_id: str):
         Page.objects.filter(
             workspace__slug=workspace_slug,
             is_global=False,
-            parent__isnull=True,
             archived_at__isnull=True,
             project_pages__project_id=project_id,
             project_pages__deleted_at__isnull=True,

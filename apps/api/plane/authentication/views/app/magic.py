@@ -115,6 +115,7 @@ class MagicSignInEndpoint(View):
             # Login the user and record his device info
             user_login(request=request, user=user, is_app=True)
             if next_path:
+                # Back to the page that asked for the sign-in, e.g. an invite link
                 path = str(next_path)
             elif user.is_password_autoset and profile.is_onboarded:
                 # Redirect to the home page

@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { forwardRef, useMemo, useRef } from "react";
+import { forwardRef, useEffect, useMemo, useRef } from "react";
 // components
 import { EditorWrapper } from "@/components/editors/editor-wrapper";
 // extensions
@@ -15,15 +15,31 @@ import type { EditorRefApi, ILiteTextEditorProps } from "@/types";
 const EMPTY_EXTENSIONS: NonNullable<ILiteTextEditorProps["extensions"]> = [];
 
 function LiteTextEditor(props: ILiteTextEditorProps) {
-  const { onEnterKeyPress, disabledExtensions, extensions: externalExtensions = EMPTY_EXTENSIONS } = props;
+  const {
+    onEnterKeyPress,
+    submitShortcut = "enter",
+    disabledExtensions,
+    extensions: externalExtensions = EMPTY_EXTENSIONS,
+  } = props;
+  // refs
   const onEnterKeyPressRef = useRef(onEnterKeyPress);
   onEnterKeyPressRef.current = onEnterKeyPress;
+  const submitShortcutRef = useRef(submitShortcut);
+
+  useEffect(() => {
+    submitShortcutRef.current = submitShortcut;
+  }, [submitShortcut]);
 
   const extensions = useMemo(() => {
     const resolvedExtensions = [...externalExtensions];
 
     if (!disabledExtensions?.includes("enter-key")) {
-      resolvedExtensions.push(EnterKeyExtension(() => onEnterKeyPressRef.current?.()));
+      resolvedExtensions.push(
+        EnterKeyExtension({
+          onEnterKeyPress: () => onEnterKeyPressRef.current?.(),
+          getSubmitShortcut: () => submitShortcutRef.current,
+        })
+      );
     }
 
     return resolvedExtensions;

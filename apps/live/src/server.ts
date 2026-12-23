@@ -22,6 +22,7 @@ import { env } from "@/env";
 // hocuspocus server
 import { HocusPocusServerManager } from "@/hocuspocus";
 import { drainCollaborationServer, withinShutdownDeadline } from "@/lib/drain-server";
+import { WS_MAX_PAYLOAD_BYTES } from "@/lib/unauthenticated-socket-guard";
 // redis
 import { redisManager } from "@/redis";
 
@@ -44,7 +45,7 @@ export class Server {
     // collaboration handshake then 404s and clients reconnect forever). We capture
     // the instance and explicitly `applyTo` our router so `.ws()` is guaranteed to
     // exist regardless of the Express major version.
-    this.wsInstance = expressWs(this.app);
+    this.wsInstance = expressWs(this.app, undefined, { wsOptions: { maxPayload: WS_MAX_PAYLOAD_BYTES } });
     this.setupMiddleware();
     this.router = express.Router();
     this.wsInstance.applyTo(this.router);

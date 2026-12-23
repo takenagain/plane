@@ -14,6 +14,15 @@ import { applyMarks } from "./mark-renderers";
 import { pdfStyles } from "./styles";
 import type { KeyGenerator, NodeRendererRegistry, PDFExportMetadata, PDFRenderContext, TipTapNode } from "./types";
 
+// <Image> fetches URLs and reads file paths by itself, so it is only ever given inline raster data:
+// a source the export downloaded and re-encoded, or one that was already inline in the page. SVG is excluded:
+// react-pdf follows the <image> elements inside it to any URL or local path.
+const INLINE_RASTER_IMAGE = /^data:image\/(png|jpe?g);base64,/i;
+const getEmbeddableImageSrc = (src: string, ctx: PDFRenderContext): string | null => {
+  const resolved = INLINE_RASTER_IMAGE.test(src) ? src : ctx.metadata?.resolvedImageUrls?.[src];
+  return resolved && INLINE_RASTER_IMAGE.test(resolved) ? resolved : null;
+};
+
 const getCalloutIcon = (node: TipTapNode, color: string): ReactElement => {
   const logoInUse = node.attrs?.["data-logo-in-use"] as string | undefined;
   const iconName = node.attrs?.["data-icon-name"] as string | undefined;
@@ -143,6 +152,7 @@ export const nodeRenderers: NodeRendererRegistry = {
   },
 
   bulletList: (node: TipTapNode, children: ReactElement[], ctx: PDFRenderContext): ReactElement => {
+    // oxlint-disable-next-line no-underscore-dangle
     const nestingLevel = (node.attrs?._nestingLevel as number) || 0;
     const indentStyle = nestingLevel > 0 ? { marginLeft: 18 } : {};
     return (
@@ -153,6 +163,7 @@ export const nodeRenderers: NodeRendererRegistry = {
   },
 
   orderedList: (node: TipTapNode, children: ReactElement[], ctx: PDFRenderContext): ReactElement => {
+    // oxlint-disable-next-line no-underscore-dangle
     const nestingLevel = (node.attrs?._nestingLevel as number) || 0;
     const indentStyle = nestingLevel > 0 ? { marginLeft: 18 } : {};
     return (
@@ -163,11 +174,14 @@ export const nodeRenderers: NodeRendererRegistry = {
   },
 
   listItem: (node: TipTapNode, children: ReactElement[], ctx: PDFRenderContext): ReactElement => {
+    // oxlint-disable-next-line no-underscore-dangle
     const isOrdered = node.attrs?._parentType === "orderedList";
+    // oxlint-disable-next-line no-underscore-dangle
     const index = (node.attrs?._listItemIndex as number) || 0;
 
     const bullet = isOrdered ? `${index}.` : "•";
 
+    // oxlint-disable-next-line no-underscore-dangle
     const textAlign = node.attrs?._textAlign as string | null;
     const flexStyle = getFlexAlignStyle(textAlign);
 
@@ -206,6 +220,7 @@ export const nodeRenderers: NodeRendererRegistry = {
   ),
 
   tableRow: (node: TipTapNode, children: ReactElement[], ctx: PDFRenderContext): ReactElement => {
+    // oxlint-disable-next-line no-underscore-dangle
     const isHeader = node.attrs?._isHeader === true;
     return (
       <View key={ctx.getKey()} style={isHeader ? pdfStyles.tableHeaderRow : pdfStyles.tableRow} wrap={false}>
@@ -257,11 +272,11 @@ export const nodeRenderers: NodeRendererRegistry = {
       return <View key={ctx.getKey()} />;
     }
 
-    const src = (node.attrs?.src as string) || "";
+    const rawSrc = (node.attrs?.src as string) || "";
     const width = node.attrs?.width as number | undefined;
     const alignment = (node.attrs?.alignment as string) || "left";
 
-    if (!src) {
+    if (!rawSrc) {
       return <View key={ctx.getKey()} />;
     }
 
@@ -271,6 +286,15 @@ export const nodeRenderers: NodeRendererRegistry = {
         : alignment === "right"
           ? { alignItems: "flex-end" as const }
           : { alignItems: "flex-start" as const };
+
+    const src = getEmbeddableImageSrc(rawSrc, ctx);
+    if (!src) {
+      return (
+        <View key={ctx.getKey()} style={[pdfStyles.imagePlaceholder, alignmentStyle]}>
+          <Text style={pdfStyles.imagePlaceholderText}>[Image]</Text>
+        </View>
+      );
+    }
 
     return (
       <View key={ctx.getKey()} style={[{ width: "100%" }, alignmentStyle]}>
@@ -296,10 +320,7 @@ export const nodeRenderers: NodeRendererRegistry = {
       return <View key={ctx.getKey()} />;
     }
 
-    let resolvedSrc = assetId;
-    if (ctx.metadata?.resolvedImageUrls && ctx.metadata.resolvedImageUrls[assetId]) {
-      resolvedSrc = ctx.metadata.resolvedImageUrls[assetId];
-    }
+    const resolvedSrc = getEmbeddableImageSrc(assetId, ctx);
 
     const alignmentStyle =
       alignment === "center"
@@ -308,7 +329,7 @@ export const nodeRenderers: NodeRendererRegistry = {
           ? { alignItems: "flex-end" as const }
           : { alignItems: "flex-start" as const };
 
-    if (!resolvedSrc.startsWith("http") && !resolvedSrc.startsWith("data:")) {
+    if (!resolvedSrc) {
       return (
         <View key={ctx.getKey()} style={[pdfStyles.imagePlaceholder, alignmentStyle]}>
           <Text style={pdfStyles.imagePlaceholderText}>[Image: {assetId.slice(0, 8)}...]</Text>

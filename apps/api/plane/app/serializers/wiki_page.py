@@ -8,7 +8,7 @@ class WikiPageSerializer(PageSerializer):
     is_global = serializers.BooleanField(read_only=True)
 
     class Meta(PageSerializer.Meta):
-        fields = PageSerializer.Meta.fields + ["is_global"]
+        fields = PageSerializer.Meta.fields + ["is_global", "parent"]
         read_only_fields = PageSerializer.Meta.read_only_fields + ["is_global"]
 
     def create(self, validated_data):
@@ -53,4 +53,4 @@ class WikiPageDetailSerializer(PageDetailSerializer):
     is_global = serializers.BooleanField(read_only=True)
 
     class Meta(PageDetailSerializer.Meta):
-        fields = PageDetailSerializer.Meta.fields + ["is_global"]
+        fields = PageDetailSerializer.Meta.fields + ["is_global", "parent"]

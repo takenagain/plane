@@ -1349,7 +1349,7 @@ wheels = [
 
 [[package]]
 name = "plane"
-version = "1.5.0"
+version = "1.5.2"
 source = { virtual = "." }
 default-groups = ["dev", "test"]
 dependencies = [

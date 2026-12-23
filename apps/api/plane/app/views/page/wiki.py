@@ -4,6 +4,7 @@ from datetime import datetime
 from django.contrib.postgres.aggregates import ArrayAgg
 from django.contrib.postgres.fields import ArrayField
 from django.core.serializers.json import DjangoJSONEncoder
+from django.db import connection
 from django.db.models import Exists, OuterRef, Q, UUIDField, Value
 from django.db.models.functions import Coalesce
 from django.http import StreamingHttpResponse
@@ -22,7 +23,21 @@ from plane.db.models import Page, PageLog, UserFavorite, UserRecentVisit, Worksp
 from plane.utils.error_codes import ERROR_CODES
 
 from ..base import BaseViewSet
-from .base import unarchive_archive_page_and_descendants
+
+
+def unarchive_archive_page_and_descendants(page_id, archived_at):
+    # UNION (not UNION ALL) drops rows already visited, so a parent loop cannot recurse forever
+    sql = """
+    WITH RECURSIVE descendants AS (
+        SELECT id FROM pages WHERE id = %s
+        UNION
+        SELECT pages.id FROM pages, descendants WHERE pages.parent_id = descendants.id
+    )
+    UPDATE pages SET archived_at = %s WHERE id IN (SELECT id FROM descendants);
+    """
+
+    with connection.cursor() as cursor:
+        cursor.execute(sql, [page_id, archived_at])
 
 
 class WikiPageViewSet(BaseViewSet):

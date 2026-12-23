@@ -116,6 +116,7 @@ from .workspace import (
     WorkspaceLiteSerializer,
     WorkspaceMemberAdminSerializer,
     WorkSpaceMemberInviteSerializer,
+    WorkSpaceMemberInviteLiteSerializer,
     WorkSpaceMemberInvitePublicSerializer,
     WorkspaceMemberMeSerializer,
     WorkSpaceMemberSerializer,

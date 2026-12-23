@@ -12,6 +12,7 @@ from .favorite import get_favorite_entities
 
 
 from plane.db.models import (
+    FileAsset,
     Workspace,
     WorkspaceMember,
     WorkspaceMemberInvite,
@@ -69,6 +70,16 @@ class WorkSpaceSerializer(DynamicBaseSerializer):
             raise serializers.ValidationError(
                 "Slug can only contain letters, numbers, hyphens (-), and underscores (_)"
             )
+        return value
+
+    def validate_logo_asset(self, value):
+        # Only this workspace's own logo asset (or null) can be linked
+        if value is not None and (
+            self.instance is None
+            or value.workspace_id != self.instance.id
+            or value.entity_type != FileAsset.EntityTypeContext.WORKSPACE_LOGO
+        ):
+            raise serializers.ValidationError("Invalid asset.")
         return value
 
     class Meta:
@@ -162,12 +173,19 @@ class WorkSpaceMemberInvitePublicSerializer(BaseSerializer):
             "id",
             "workspace",
             "role",
-            "message",
             "accepted",
             "responded_at",
             "created_at",
             "updated_at",
         ]
+        read_only_fields = fields
+
+
+class WorkSpaceMemberInviteLiteSerializer(WorkSpaceMemberInvitePublicSerializer):
+    """Read-only serializer for non-admin workspace members, who see who was invited but not the acceptance token."""
+
+    class Meta(WorkSpaceMemberInvitePublicSerializer.Meta):
+        fields = WorkSpaceMemberInvitePublicSerializer.Meta.fields + ["email", "created_by"]
         read_only_fields = fields
 
 

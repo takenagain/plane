@@ -7,10 +7,11 @@
 import type { Hocuspocus } from "@hocuspocus/server";
 import type { IncomingHttpHeaders } from "http";
 import type { Request as ExpressRequest } from "express";
-import type WebSocket from "ws";
+import type { RawData, WebSocket } from "ws";
 // plane imports
 import { Controller, WebSocket as WSDecorator } from "@plane/decorators";
 import { logger } from "@plane/logger";
+import { guardUnauthenticatedSocket } from "@/lib/unauthenticated-socket-guard";
 
 /**
  * Convert Node's plain-object request headers into a WHATWG `Headers` instance.
@@ -33,7 +34,7 @@ const toHeaders = (raw: IncomingHttpHeaders): Headers => {
  * Hocuspocus queues messages for replay after authentication, so the bytes
  * must be copied out of any pooled Node `Buffer`.
  */
-const toUint8Array = (data: WebSocket.RawData): Uint8Array => {
+const toUint8Array = (data: RawData): Uint8Array => {
   if (Array.isArray(data)) return new Uint8Array(Buffer.concat(data));
   if (data instanceof ArrayBuffer) return new Uint8Array(data.slice(0));
   return new Uint8Array(data as Buffer);
@@ -71,9 +72,10 @@ export class CollaborationController {
         headers: toHeaders(req.headers),
       } as unknown as Request;
 
-      const connection = this.hocusPocusServer.handleConnection(ws, hocuspocusRequest);
+      const markAuthenticated = guardUnauthenticatedSocket(ws);
+      const connection = this.hocusPocusServer.handleConnection(ws, hocuspocusRequest, { markAuthenticated });
 
-      ws.on("message", (data: WebSocket.RawData) => {
+      ws.on("message", (data: RawData) => {
         connection.handleMessage(toUint8Array(data));
       });
 
