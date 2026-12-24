@@ -38,7 +38,7 @@ def _without_personal_fields(data, project_member, user):
 
 
 def _lock_project_membership_rows(slug, project_id, member_ids):
-    project = Project.objects.select_for_update(of=("self",)).get(pk=project_id, workspace__slug=slug)
+    project = Project.objects.select_for_update(of=("self",), no_key=True).get(pk=project_id, workspace__slug=slug)
     project_members = list(
         ProjectMember.objects.select_for_update(of=("self",))
         .filter(project_id=project_id, member_id__in=member_ids)
@@ -113,7 +113,8 @@ class ProjectMemberViewSet(BaseViewSet):
         # for Current Work, workspace membership, or invitation paths to share.
         # The project row is the common parent lock for this target's membership
         # creation, and follows Current Work's project-before-ProjectMember order.
-        project = Project.objects.select_for_update(of=("self",)).get(pk=project_id, workspace__slug=slug)
+        # FOR NO KEY UPDATE is enough: these writers all lock the row explicitly.
+        project = Project.objects.select_for_update(of=("self",), no_key=True).get(pk=project_id, workspace__slug=slug)
 
         locked_member_ids = [*member_roles, str(request.user.id)]
         # Keep the shared membership transition ordered with Current Work and
@@ -478,7 +479,7 @@ class ProjectMemberViewSet(BaseViewSet):
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
     @transaction.atomic
     def leave(self, request, slug, project_id):
-        project = Project.objects.select_for_update(of=("self",)).get(pk=project_id, workspace__slug=slug)
+        project = Project.objects.select_for_update(of=("self",), no_key=True).get(pk=project_id, workspace__slug=slug)
         project_members = list(
             ProjectMember.objects.select_for_update(of=("self",))
             .filter(workspace_id=project.workspace_id, project_id=project_id)

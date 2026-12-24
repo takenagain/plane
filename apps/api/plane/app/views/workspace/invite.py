@@ -251,7 +251,7 @@ class WorkspaceJoinEndpoint(BaseAPIView):
                 if user is not None:
                     # Take the workspace gate before project/member rows, as
                     # project creation and workspace removal do.
-                    Workspace.objects.select_for_update(of=("self",)).get(pk=workspace_id)
+                    Workspace.objects.select_for_update(of=("self",), no_key=True).get(pk=workspace_id)
                     project_ids = list(
                         ProjectMember.objects.filter(workspace_id=workspace_id, member_id=user.id)
                         .order_by("project_id")
@@ -259,7 +259,7 @@ class WorkspaceJoinEndpoint(BaseAPIView):
                         .distinct()
                     )
                     list(
-                        Project.objects.select_for_update(of=("self",))
+                        Project.objects.select_for_update(of=("self",), no_key=True)
                         .filter(workspace_id=workspace_id, id__in=project_ids)
                         .order_by("id")
                         .values_list("id", flat=True)
@@ -360,6 +360,9 @@ class UserWorkspaceInvitationsViewSet(BaseViewSet):
             requested_invitation_ids = {str(invitation_id) for invitation_id in invitation_ids}
             # Recheck invitation identity and requester after waits; only the rows
             # still addressed to this account can be consumed by this request.
+            # An invitation that was already accepted or declined is skipped, not
+            # applied again, and the answer stays 204 even when nothing is left to
+            # apply. The invitation list still shows such rows until they are deleted.
             locked_invitations = [
                 invitation
                 for invitation in locked_invitations
@@ -372,7 +375,7 @@ class UserWorkspaceInvitationsViewSet(BaseViewSet):
 
             workspace_ids = sorted({str(invitation.workspace_id) for invitation in locked_invitations})
             list(
-                Workspace.objects.select_for_update(of=("self",))
+                Workspace.objects.select_for_update(of=("self",), no_key=True)
                 .filter(id__in=workspace_ids)
                 .order_by("id")
                 .values_list("id", flat=True)
@@ -384,7 +387,7 @@ class UserWorkspaceInvitationsViewSet(BaseViewSet):
                 .distinct()
             )
             list(
-                Project.objects.select_for_update(of=("self",))
+                Project.objects.select_for_update(of=("self",), no_key=True)
                 .filter(workspace_id__in=workspace_ids, id__in=project_ids)
                 .order_by("id")
                 .values_list("id", flat=True)

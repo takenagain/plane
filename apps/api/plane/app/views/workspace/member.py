@@ -47,9 +47,12 @@ def _lock_workspace_projects(workspace_id):
     # Project creation takes this same workspace gate before it inserts a
     # Project and the creator's ProjectMember. The gate makes the project list
     # below stable against a new project appearing after removal's scan.
-    Workspace.objects.select_for_update(of=("self",)).get(pk=workspace_id)
+    # FOR NO KEY UPDATE keeps the gate exclusive between those writers without
+    # blocking the foreign-key checks of ordinary new issues, comments or
+    # activity in the workspace, which would otherwise wait or deadlock here.
+    Workspace.objects.select_for_update(of=("self",), no_key=True).get(pk=workspace_id)
     list(
-        Project.objects.select_for_update(of=("self",))
+        Project.objects.select_for_update(of=("self",), no_key=True)
         .filter(workspace_id=workspace_id)
         .order_by("id")
         .values_list("id", flat=True)
@@ -136,7 +139,7 @@ class WorkSpaceMemberViewSet(BaseViewSet):
         with transaction.atomic():
             # Current Work source checks lock ProjectMember rows in project/id
             # order before locking WorkspaceMember. Keep the bulk downgrade in
-            # that same order so projections cannot deadlock with it.
+            # that same order so the two do not wait for each other in a cycle.
             if is_guest:
                 _lock_workspace_projects(workspace_member.workspace_id)
                 project_members = list(

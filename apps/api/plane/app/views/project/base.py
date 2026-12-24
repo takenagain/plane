@@ -259,7 +259,7 @@ class ProjectViewSet(BaseViewSet):
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER], level="WORKSPACE")
     @transaction.atomic
     def create(self, request, slug):
-        workspace = Workspace.objects.select_for_update(of=("self",)).get(slug=slug)
+        workspace = Workspace.objects.select_for_update(of=("self",), no_key=True).get(slug=slug)
 
         serializer = ProjectSerializer(data={**request.data}, context={"workspace_id": workspace.id})
         if serializer.is_valid():
@@ -339,16 +339,22 @@ class ProjectViewSet(BaseViewSet):
 
             project = self.get_queryset().filter(pk=serializer.data["id"]).first()
 
-            # Create the model activity
-            model_activity.delay(
-                model_name="project",
-                model_id=str(project.id),
-                requested_data=request.data,
-                current_instance=None,
-                actor_id=request.user.id,
-                slug=slug,
-                origin=base_host(request=request, is_app=True),
-            )
+            # Queue the activity only once this creation is committed, like the
+            # public API: a worker must find the project, and a rolled-back
+            # creation must not announce one. robust=True logs a broker failure
+            # instead of answering 500 for a project that already exists.
+            def _dispatch_model_activity():
+                model_activity.delay(
+                    model_name="project",
+                    model_id=str(project.id),
+                    requested_data=request.data,
+                    current_instance=None,
+                    actor_id=request.user.id,
+                    slug=slug,
+                    origin=base_host(request=request, is_app=True),
+                )
+
+            transaction.on_commit(_dispatch_model_activity, robust=True)
 
             serializer = ProjectListSerializer(project)
             return Response(serializer.data, status=status.HTTP_201_CREATED)

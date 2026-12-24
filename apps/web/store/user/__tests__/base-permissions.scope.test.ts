@@ -64,6 +64,23 @@ beforeEach(() => {
 });
 
 describe("workspace-owned project permission publication", () => {
+  it("shows no role of the previous account once another account owns the workspace", () => {
+    const store = createStore();
+    store.activateWorkspacePermissionScope("acme", "user-a:mount-1");
+    store.workspaceUserInfo.acme = { role: 20 } as never;
+    store.projectUserInfo.acme = { "project-1": { role: 20 } as TProjectMembership };
+    store.workspaceProjectsPermissions.acme = { "project-1": 20 };
+    expect(store.getProjectRoleByWorkspaceSlugAndProjectId("acme", "project-1")).toBe(20);
+
+    store.activateWorkspacePermissionScope("acme", "user-b:mount-1");
+
+    // Checked before any answer for the new account arrives.
+    expect(store.getProjectRoleByWorkspaceSlugAndProjectId("acme", "project-1")).toBeUndefined();
+    expect(store.getProjectRolesByWorkspaceSlug("acme")).toEqual({});
+    expect(store.getWorkspaceRoleByWorkspaceSlug("acme")).toBeUndefined();
+    expect(store.projectUserInfo.acme).toBeUndefined();
+  });
+
   it("ignores a project-me response and teardown from a previous mount owner", async () => {
     const store = createStore();
     const pending = deferred<TProjectMembership>();

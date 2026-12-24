@@ -39,7 +39,9 @@ from plane.utils.openapi import (
 
 
 def _lock_project_member_write_rows(slug, project_id, member_ids):
-    project = Project.objects.select_for_update(of=("self",)).filter(pk=project_id, workspace__slug=slug).first()
+    project = (
+        Project.objects.select_for_update(of=("self",), no_key=True).filter(pk=project_id, workspace__slug=slug).first()
+    )
     if project is None:
         return None, {}, {}
     project_members = list(
@@ -279,7 +281,10 @@ class ProjectMemberDetailAPIEndpoint(ProjectMemberListCreateAPIEndpoint):
         description="Update a project member",
         tags=["Members"],
         parameters=[WORKSPACE_SLUG_PARAMETER, PROJECT_ID_PARAMETER],
-        responses={200: OpenApiResponse(description="Project member updated", response=ProjectMemberSerializer)},
+        responses={
+            200: OpenApiResponse(description="Project member updated", response=ProjectMemberSerializer),
+            404: OpenApiResponse(description="Project member not found, or no longer active in the project"),
+        },
         request=OpenApiRequest(request=ProjectMemberSerializer),
     )
     def patch(self, request, slug, project_id, pk):
@@ -298,6 +303,7 @@ class ProjectMemberDetailAPIEndpoint(ProjectMemberListCreateAPIEndpoint):
             requester_workspace_member = workspace_members.get(str(request.user.id))
             if project is None or not project_member or str(project_member.id) != str(pk):
                 return Response({"error": "Project member not found"}, status=status.HTTP_404_NOT_FOUND)
+            # The role of a removed member cannot be changed here. This endpoint never reactivated one either.
             if not project_member.is_active:
                 return Response({"error": "Project member not found"}, status=status.HTTP_404_NOT_FOUND)
             if not _can_manage_project_members(requester_project_member, requester_workspace_member):

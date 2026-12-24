@@ -149,14 +149,14 @@ class UserProjectInvitationsViewset(BaseViewSet):
 
         # Serialize the project list and join writes with workspace removal
         # and project creation before locking project/member rows.
-        workspace = Workspace.objects.select_for_update(of=("self",)).get(slug=slug)
+        workspace = Workspace.objects.select_for_update(of=("self",), no_key=True).get(slug=slug)
         project_ids = list(
             Project.objects.filter(id__in=project_ids, workspace_id=workspace.id)
             .order_by("id")
             .values_list("id", flat=True)
         )
         projects = list(
-            Project.objects.select_for_update(of=("self",))
+            Project.objects.select_for_update(of=("self",), no_key=True)
             .filter(id__in=project_ids, workspace_id=workspace.id)
             .only("id", "network")
             .order_by("id")
@@ -268,8 +268,8 @@ class ProjectJoinEndpoint(BaseAPIView):
         with transaction.atomic():
             # Workspace membership removals and project creation use this
             # parent gate before project/member rows, including missing rows.
-            Workspace.objects.select_for_update(of=("self",)).get(pk=workspace_id)
-            Project.objects.select_for_update(of=("self",)).get(pk=project_id, workspace_id=workspace_id)
+            Workspace.objects.select_for_update(of=("self",), no_key=True).get(pk=workspace_id)
+            Project.objects.select_for_update(of=("self",), no_key=True).get(pk=project_id, workspace_id=workspace_id)
             project_invite = ProjectMemberInvite.objects.select_for_update(of=("self",)).get(
                 pk=pk, project_id=project_id, workspace_id=workspace_id
             )

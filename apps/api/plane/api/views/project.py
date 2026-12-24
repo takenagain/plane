@@ -250,7 +250,9 @@ class ProjectListCreateAPIEndpoint(BaseAPIView):
 
             if serializer.is_valid():
                 with transaction.atomic():
-                    locked_workspace = Workspace.objects.select_for_update(of=("self",)).get(pk=workspace.id)
+                    locked_workspace = Workspace.objects.select_for_update(of=("self",), no_key=True).get(
+                        pk=workspace.id
+                    )
                     membership_ids = {str(request.user.id)}
                     for field in ("project_lead", "default_assignee"):
                         member = serializer.validated_data.get(field)
@@ -670,7 +672,7 @@ class ProjectDetailAPIEndpoint(BaseAPIView):
                     {"name": "The project name is already taken"},
                     status=status.HTTP_409_CONFLICT,
                 )
-        except (Project.DoesNotExist, Workspace.DoesNotExist):
+        except Project.DoesNotExist, Workspace.DoesNotExist:
             return Response({"error": "Project does not exist"}, status=status.HTTP_404_NOT_FOUND)
         except ValidationError:
             return Response(

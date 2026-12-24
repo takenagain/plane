@@ -179,7 +179,7 @@ class TestCurrentWorkApp:
         project = Project.objects.create(name="Current Work", identifier="CW", workspace=workspace)
         ProjectMember.objects.create(project=project, member=create_user, role=20)
         issue = Issue.objects.create(name="Permission changes during add", project=project, workspace=workspace)
-        monkeypatch.setattr(CurrentWorkEntryCreateEndpoint, "_lock_authorized_issue", lambda *_args: None)
+        monkeypatch.setattr(CurrentWorkEntryCreateEndpoint, "_lock_authorized_issues", lambda *_args: ({}, object()))
 
         response = session_client.post(
             f"/api/workspaces/{workspace.slug}/current-work/entries/",

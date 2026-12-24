@@ -20,6 +20,81 @@ WRITERS = {
 }
 
 
+# Rows other tables reference. A foreign-key check takes FOR KEY SHARE on them at commit, so FOR UPDATE would block
+# every new child row; test_current_work_lock_strength.py checks this split against the real models.
+PARENT_ROWS = {"CurrentWorkList", "Issue", "Workspace", "Project"}
+UNREFERENCED_ROWS = {"WorkspaceMemberInvite", "ProjectMemberInvite", "ProjectMember", "WorkspaceMember"}
+# The order in which the endpoints below take these locks, first to last. No endpoint takes all of them, and this
+# says nothing about code that is not listed in LOCKING.
+RANK = {
+    "CurrentWorkList": 0,
+    "WorkspaceMemberInvite": 0,
+    "Issue": 1,
+    "Workspace": 2,
+    "Project": 3,
+    "ProjectMemberInvite": 4,
+    "ProjectMember": 5,
+    "WorkspaceMember": 6,
+}
+# Function or method -> locks in source order, with the locking helpers it calls filled in.
+LOCKING = {
+    "api/views/member.py": {"_lock_project_member_write_rows": "Project ProjectMember WorkspaceMember"},
+    "api/views/project.py": {"post": "Workspace WorkspaceMember"},
+    "app/views/project/base.py": {"create": "Workspace WorkspaceMember"},
+    "app/views/project/invite.py": {
+        "create": "Workspace Project ProjectMember WorkspaceMember",
+        "post": "Workspace Project ProjectMemberInvite ProjectMember WorkspaceMember",
+    },
+    "app/views/project/member.py": {
+        "_lock_project_membership_rows": "Project ProjectMember WorkspaceMember",
+        "create": "Project ProjectMember WorkspaceMember",
+        "leave": "Project ProjectMember WorkspaceMember",
+    },
+    "app/views/workspace/current_work.py": {
+        "_lock_workspace_membership": "WorkspaceMember",
+        "_lock_authorized_issues": "Issue Project ProjectMember WorkspaceMember",
+        "_load_list": "CurrentWorkList",
+    },
+    "app/views/workspace/member.py": {
+        "_lock_workspace_projects": "Workspace Project",
+        "partial_update": "Workspace Project ProjectMember WorkspaceMember",
+        "destroy": "Workspace Project ProjectMember WorkspaceMember",
+        "leave": "Workspace Project ProjectMember WorkspaceMember",
+    },
+    "app/views/workspace/invite.py": {
+        "post": "WorkspaceMemberInvite Workspace Project ProjectMember WorkspaceMember",
+        "create": "WorkspaceMemberInvite Workspace Project ProjectMember WorkspaceMember",
+    },
+}
+
+
+def locked_model(call):
+    """The model whose rows a ``select_for_update`` call locks."""
+    node = call.func.value
+    while isinstance(node, (ast.Call, ast.Attribute)):
+        if isinstance(node, ast.Attribute) and node.attr in {"objects", "issue_objects"}:
+            return node.value.id
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr.startswith("_"):
+            return {"_authorized_issues": "Issue"}[node.func.attr]
+        node = node.func if isinstance(node, ast.Call) else node.value
+    return {"query": "CurrentWorkList"}[node.id]
+
+
+def row_locks(path):
+    """Per function: ``(line, model, no_key)`` of each lock and each call to a locking helper of the same file."""
+    functions = {n.name: n for n in ast.walk(ast.parse(path.read_text())) if isinstance(n, ast.FunctionDef)}
+    found = {}
+    for function in [n for n in ast.walk(ast.parse(path.read_text())) if isinstance(n, ast.FunctionDef)]:
+        for call in [n for n in ast.walk(function) if isinstance(n, ast.Call)]:
+            name = call.func.attr if isinstance(call.func, ast.Attribute) else getattr(call.func, "id", "")
+            if name == "select_for_update":
+                strength = {k.arg: ast.literal_eval(k.value) for k in call.keywords}.get("no_key", False)
+                found.setdefault(function.name, []).append((call.end_lineno, locked_model(call), strength))
+            elif name in {"_lock_workspace_projects", "_lock_workspace_membership"} and name in functions:
+                found.setdefault(function.name, []).append((call.end_lineno, name, None))
+    return {name: sorted(locks, key=lambda lock: lock[0]) for name, locks in found.items()}
+
+
 def workspace_lock_orders(path):
     orders = []
     for node in ast.walk(ast.parse(path.read_text())):
@@ -59,6 +134,35 @@ class WorkspaceMemberOrderTests(unittest.TestCase):
                 with self.subTest(path=name, line=line, fields=fields):
                     acquired = sorted(rows, key=lambda row: tuple(row[field] for field in fields))
                     self.assertEqual([row["id"] for row in acquired], expected)
+
+
+class RowLockTests(unittest.TestCase):
+    def test_parent_rows_are_locked_without_blocking_foreign_key_checks(self):
+        for name in LOCKING:
+            for function, locks in row_locks(PLANE / name).items():
+                for line, model, no_key in locks:
+                    if no_key is None:
+                        continue
+                    with self.subTest(path=name, function=function, line=line, model=model):
+                        self.assertIn(model, PARENT_ROWS | UNREFERENCED_ROWS)
+                        self.assertEqual(no_key, model in PARENT_ROWS)
+
+    def test_each_listed_function_takes_its_locks_in_one_direction(self):
+        for name, expected in LOCKING.items():
+            found = row_locks(PLANE / name)
+            for function, models in expected.items():
+                with self.subTest(path=name, function=function):
+                    taken = []
+                    for _, model, no_key in found[function]:
+                        taken += expected[model].split() if no_key is None else [model]
+                    self.assertEqual(taken, models.split())
+                    self.assertEqual(taken, sorted(taken, key=RANK.get))
+
+    def test_no_other_function_of_these_files_locks_rows(self):
+        # Delegating functions are covered through the helper they call.
+        for name, expected in LOCKING.items():
+            direct = {f for f, locks in row_locks(PLANE / name).items() if any(k is not None for _, _, k in locks)}
+            self.assertEqual(direct - set(expected), set(), name)
 
 
 class CurrentWorkDeleteProjectionTests(unittest.TestCase):

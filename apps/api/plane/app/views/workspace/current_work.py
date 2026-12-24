@@ -68,10 +68,31 @@ class CurrentWorkBaseEndpoint(BaseAPIView):
     #   same issue/project/ProjectMember/WorkspaceMember order and re-ranks under those locks.
     # - Workspace guest downgrade, removal, and leave lock all affected ProjectMembers
     #   by (project_id, id) before WorkspaceMember. Membership writers resolve workspace
-    #   IDs before row locks and restrict FOR UPDATE to their base table. Current Work
+    #   IDs before row locks and restrict row locks to their base table. Current Work
     #   also applies the workspace-guest eligibility rule itself, so a pre-existing
     #   ProjectMember role write race cannot elevate a workspace guest's visibility.
     # The first-list savepoint path locks the winning list before it enters this protocol.
+    #
+    # Lock strength:
+    # - Lists, issues, projects and workspaces are foreign-key parents. Every insert of a
+    #   child row checks them at commit with FOR KEY SHARE, outside any order used here,
+    #   and FOR UPDATE would block that check. They are locked FOR NO KEY UPDATE: it still
+    #   excludes itself and every update or delete of the row, but not the check. The
+    #   stronger lock never protected a decision against an unlocked insert either: the
+    #   check runs only after that insert was decided and written.
+    # - ProjectMember, WorkspaceMember and invitation rows stay FOR UPDATE. No foreign key
+    #   references them, so no check waits for them. Deleting a workspace invitation also
+    #   changes its unique key, which needs FOR UPDATE; taking it first avoids an upgrade.
+    #
+    # Scope: this covers the endpoints here and the membership, invitation and project
+    # creation endpoints that take these locks. It is not a rule for the whole API. Account
+    # deactivation, invitations applied at sign-in and other writers decide without these
+    # locks. Their updates of a locked row still wait for it, but what they read before, and
+    # rows they insert, are not serialized with the endpoints here.
+    #
+    # Reads lock too: opening the list locks up to 50 issues with their projects and the
+    # reader's memberships, a search up to 20 issues, until the response is built. Other
+    # locked readers and writers of those rows wait; plain reads and new child rows do not.
     def finalize_response(self, request, response, *args, **kwargs):
         response = super().finalize_response(request, response, *args, **kwargs)
         response["Cache-Control"] = "private, no-store"
@@ -99,6 +120,9 @@ class CurrentWorkBaseEndpoint(BaseAPIView):
         return workspace
 
     def _authorized_issues(self, workspace):
+        # Cost: the role condition joins every member row of the workspace. When a project
+        # shows everything to guests, or the reader created the issue, each issue comes back
+        # once per workspace member; callers drop the duplicates (id map, or distinct()).
         return Issue.issue_objects.filter(
             Q(workspace_id=workspace.id)
             & Q(
@@ -155,12 +179,12 @@ class CurrentWorkBaseEndpoint(BaseAPIView):
             .filter(id__in=issue_ids)
             .order_by("id")
             .select_related("project")
-            .select_for_update(of=("self",))
+            .select_for_update(of=("self",), no_key=True)
         )
         project_ids = sorted({issue.project_id for issue in issues}, key=str)
         projects = {
             project.id: project
-            for project in Project.objects.select_for_update()
+            for project in Project.objects.select_for_update(no_key=True)
             .filter(
                 id__in=project_ids,
                 workspace=workspace,
@@ -243,7 +267,7 @@ class CurrentWorkBaseEndpoint(BaseAPIView):
     def _load_list(self, workspace, lock=False):
         query = CurrentWorkList.objects.filter(owner=self.request.user, workspace=workspace)
         if lock:
-            query = query.select_for_update()
+            query = query.select_for_update(no_key=True)
         return query.first()
 
     def _get_or_create_locked_list(self, workspace):

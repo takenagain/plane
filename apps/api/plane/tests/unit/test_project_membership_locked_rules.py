@@ -6,7 +6,7 @@
 
 Adding project members and accepting a project invitation each combine two guarantees: the role rules
 (integer roles, one entry per member, no change to an equal or higher role, a returning member gets the
-invitation's role) and the shared lock order (workspace, project, project members, workspace members).
+invitation's role) and the lock order of these endpoints (workspace, project, project members, workspace members).
 The real method bodies run here against in-memory rows. A row can differ between a plain read and a locked
 read, as it does when another request commits while this one waits, so a rule that reads an unlocked row fails.
 
@@ -32,15 +32,21 @@ class Row(SimpleNamespace):
         self.saved = update_fields
 
 
+class Values(list):
+    def first(self):
+        return self[0] if self else None
+
+
 class Query:
-    def __init__(self, table, locked=False, conditions=()):
-        self.table, self.locked, self.conditions = table, locked, conditions
+    def __init__(self, table, locked=False, conditions=(), strength=None):
+        self.table, self.locked, self.conditions, self.strength = table, locked, conditions, strength
 
     def _next(self, **changes):
-        return Query(self.table, **{"locked": self.locked, "conditions": self.conditions, **changes})
+        kept = {"locked": self.locked, "conditions": self.conditions, "strength": self.strength}
+        return Query(self.table, **{**kept, **changes})
 
-    def select_for_update(self, of=()):
-        return self._next(locked=True)
+    def select_for_update(self, of=(), no_key=False):
+        return self._next(locked=True, strength="no key update" if no_key else "update")
 
     def filter(self, **conditions):
         return self._next(conditions=(*self.conditions, *conditions.items()))
@@ -58,7 +64,8 @@ class Query:
             if key == "workspace__slug":
                 continue
             if key.endswith("__in"):
-                if str(getattr(row, key.removesuffix("__in"))) not in {str(value) for value in wanted}:
+                field = key.removesuffix("__in")
+                if str(getattr(row, "id" if field == "pk" else field)) not in {str(value) for value in wanted}:
                     return False
                 continue
             if key == "member":
@@ -69,6 +76,8 @@ class Query:
 
     def __iter__(self):
         self.table.log.append(("lock" if self.locked else "read", self.table.name))
+        if self.locked:
+            self.table.strengths.add(self.strength)
         rows = self.table.rows if self.locked or self.table.stale is None else self.table.stale
         return iter([row for row in rows if self._matches(row)])
 
@@ -79,8 +88,7 @@ class Query:
         return self.first() is not None
 
     def values_list(self, field, flat):
-        rows = list(self)
-        return SimpleNamespace(first=lambda: getattr(rows[0], field) if rows else None)
+        return Values(getattr(row, field) for row in self)
 
     def get(self, **conditions):
         row = self.filter(**conditions).first()
@@ -93,7 +101,7 @@ class Table:
     """A model class with an `objects` manager over plain rows. `stale` is what an unlocked read still sees."""
 
     def __init__(self, name, log):
-        self.name, self.log, self.rows, self.stale = name, log, [], None
+        self.name, self.log, self.rows, self.stale, self.strengths = name, log, [], None, set()
         self.objects = self
 
     def __call__(self, **fields):
@@ -139,12 +147,13 @@ class MembershipCase(unittest.TestCase):
             "WorkspaceMember",
             "ProjectMemberInvite",
             "ProjectUserProperty",
+            "WorkspaceMemberInvite",
         )
         self.tables = {name: Table(name, self.log) for name in names}
         self.members, self.workspace_members = self.tables["ProjectMember"], self.tables["WorkspaceMember"]
         self.tables["Workspace"].add(id="workspace")
         self.tables["Project"].add(id="project", workspace_id="workspace")
-        codes = {"200_OK": 200, "201_CREATED": 201, "400_BAD_REQUEST": 400}
+        codes = {"200_OK": 200, "201_CREATED": 201, "204_NO_CONTENT": 204, "400_BAD_REQUEST": 400}
         codes |= {"401_UNAUTHORIZED": 401, "403_FORBIDDEN": 403, "404_NOT_FOUND": 404}
         self.namespace = {
             **self.tables,
@@ -155,7 +164,7 @@ class MembershipCase(unittest.TestCase):
                 GUEST=SimpleNamespace(value=GUEST),
             ),
             "Min": lambda field: field,
-            "Response": lambda data, status: SimpleNamespace(data=data, status_code=status),
+            "Response": lambda data=None, status=None: SimpleNamespace(data=data, status_code=status),
             "status": SimpleNamespace(**{f"HTTP_{name}": code for name, code in codes.items()}),
             "transaction": SimpleNamespace(atomic=nullcontext, on_commit=lambda callback: None),
             "timezone": SimpleNamespace(now=lambda: "now"),
@@ -180,6 +189,10 @@ class MembershipCase(unittest.TestCase):
 
     def assert_lock_order(self, *names):
         self.assertEqual([name for kind, name in self.log if kind == "lock"], list(names))
+        # Foreign keys point at the parent rows: a stronger lock would block their checks at commit.
+        for name in set(names):
+            parent = name in {"Workspace", "Project"}
+            self.assertEqual(self.tables[name].strengths, {"no key update" if parent else "update"}, name)
 
 
 class AddProjectMembersTests(MembershipCase):
@@ -220,6 +233,26 @@ class AddProjectMembersTests(MembershipCase):
         response = self.add({"member_id": OTHER, "role": GUEST}, {"member_id": TARGET, "role": GUEST})
         self.assertEqual(response.status_code, 400)
         self.assertEqual(self.row(self.members, TARGET).role, ADMIN)
+        self.assert_nothing_written()
+
+    def test_removed_member_with_an_equal_role_can_be_added_back(self):
+        # Protection of an equal role is for active members only: there is no access left to take away.
+        self.member(ACTOR, ADMIN)
+        self.member(TARGET, ADMIN, active=False)
+        self.assertEqual(self.add({"member_id": TARGET, "role": GUEST}).status_code, 201)
+        target = self.row(self.members, TARGET)
+        self.assertEqual((target.role, target.is_active), (GUEST, True))
+
+    def test_requester_demoted_in_the_project_while_waiting_is_refused(self):
+        # The decorator accepted a project admin; the locked rows show an ordinary member or guest.
+        self.member(TARGET, workspace_role=MEMBER)
+        for role in (MEMBER, GUEST):
+            with self.subTest(role=role):
+                self.member(ACTOR, role)
+                self.assertEqual(self.add({"member_id": TARGET, "role": GUEST}).status_code, 403)
+                for table in (self.members, self.workspace_members):
+                    table.rows = [row for row in table.rows if row.member_id != ACTOR]
+        self.assertIsNone(self.row(self.members, TARGET))
         self.assert_nothing_written()
 
     def test_workspace_admin_may_change_an_equal_role(self):
@@ -275,13 +308,13 @@ class AddProjectMembersTests(MembershipCase):
 
 
 class AcceptProjectInvitationTests(MembershipCase):
-    def accept(self, role, token="token", locked_token="token"):
+    def accept(self, role, token="token", locked_token="token", responded_at=None, accepted=True):
         invites = self.tables["ProjectMemberInvite"]
         scope = {"project_id": "project", "workspace_id": "workspace", "email": self.user.email}
-        invites.rows = [invites(id="invite", role=role, token=locked_token, responded_at=None, **scope)]
+        invites.rows = [invites(id="invite", role=role, token=locked_token, responded_at=responded_at, **scope)]
         invites.stale = [invites(id="invite", role=role, token=token, responded_at=None, **scope)]
         post = actual_method("invite.py", "ProjectJoinEndpoint", "post", self.namespace)
-        request = SimpleNamespace(data={"token": token, "accepted": True}, user=self.user)
+        request = SimpleNamespace(data={"token": token, "accepted": accepted}, user=self.user)
         return post(None, request, "slug", "project", "invite")
 
     def workspace_state(self):
@@ -317,9 +350,39 @@ class AcceptProjectInvitationTests(MembershipCase):
         self.accept(MEMBER)
         self.assert_lock_order("Workspace", "Project", "ProjectMemberInvite", "ProjectMember", "WorkspaceMember")
 
+    def test_invitation_answered_while_waiting_is_not_applied_again(self):
+        # The first read still saw an open invitation; the locked row was answered by another request.
+        self.member(ACTOR, workspace_role=MEMBER, workspace_active=False)
+        self.assertEqual(self.accept(ADMIN, responded_at="earlier").status_code, 400)
+        self.assertEqual(self.workspace_state(), (MEMBER, False))
+        self.assertIsNone(self.row(self.members, ACTOR))
+        self.assert_nothing_written()
+
+    def test_accepted_must_be_a_real_boolean(self):
+        for accepted in ("false", "true", 1, 0, None, [], {}):
+            with self.subTest(accepted=accepted):
+                self.assertEqual(self.accept(MEMBER, accepted=accepted).status_code, 400)
+        self.assertEqual(self.members.rows + self.workspace_members.rows, [])
+        self.assert_nothing_written()
+
     def test_invitation_replaced_while_waiting_is_refused(self):
         self.assertEqual(self.accept(ADMIN, locked_token="replaced").status_code, 403)
         self.assert_nothing_written()
+
+
+class AcceptWorkspaceInvitationsByEmailTests(MembershipCase):
+    def test_answered_invitation_is_skipped_and_still_answers_204(self):
+        # It was still open at the first read and had been answered once this request held the row.
+        invites = self.tables["WorkspaceMemberInvite"]
+        row = {"id": "invite", "workspace_id": "workspace", "email": self.user.email, "role": ADMIN}
+        invites.rows, invites.stale = [invites(responded_at="earlier", **row)], [invites(responded_at=None, **row)]
+        self.namespace["can_claim_invites_by_email"] = lambda user: True
+        create = actual_method("../workspace/invite.py", "UserWorkspaceInvitationsViewSet", "create", self.namespace)
+        response = create(None, SimpleNamespace(data={"invitations": ["invite"]}, user=self.user))
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(self.workspace_members.rows, [])
+        self.assert_nothing_written()
+        self.assertEqual([name for kind, name in self.log if kind == "lock"], ["WorkspaceMemberInvite"])
 
 
 if __name__ == "__main__":

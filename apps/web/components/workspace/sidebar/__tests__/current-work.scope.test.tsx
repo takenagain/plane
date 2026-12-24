@@ -9,6 +9,16 @@ import { useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+type TDraggable = { element: Element; getInitialData: () => Record<string, unknown> };
+type TDropTarget = {
+  element: Element;
+  canDrop: (args: { source: { data: Record<string, unknown> } }) => boolean;
+  onDrop: (args: {
+    source: { data: Record<string, unknown> };
+    location: { current: { input: { clientY: number } } };
+  }) => void;
+};
+
 const app = vi.hoisted(() => {
   let workspaceSlug = "old-workspace";
   let userId = "user-a";
@@ -65,6 +75,8 @@ const app = vi.hoisted(() => {
   };
   return {
     store,
+    draggables: new Map<Element, TDraggable>(),
+    dropTargets: new Map<Element, TDropTarget>(),
     user: {
       get id() {
         return userId;
@@ -86,8 +98,14 @@ vi.mock("@/hooks/store/user", () => ({ useUser: () => ({ data: app.user, isAuthe
 vi.mock("@/hooks/store/use-current-work", () => ({ useCurrentWork: () => app.store }));
 vi.mock("@atlaskit/pragmatic-drag-and-drop/combine", () => ({ combine: () => () => undefined }));
 vi.mock("@atlaskit/pragmatic-drag-and-drop/element/adapter", () => ({
-  draggable: () => () => undefined,
-  dropTargetForElements: () => () => undefined,
+  draggable: (config: TDraggable) => {
+    app.draggables.set(config.element, config);
+    return () => undefined;
+  },
+  dropTargetForElements: (config: TDropTarget) => {
+    app.dropTargets.set(config.element, config);
+    return () => undefined;
+  },
 }));
 vi.mock("@makeplane/propel/components/icon", () => ({ Icon: () => null }));
 vi.mock("@makeplane/propel/icons", () => ({ DeleteOutline: () => null }));
@@ -162,6 +180,8 @@ function deferred<T>() {
 }
 
 beforeEach(() => {
+  app.draggables.clear();
+  app.dropTargets.clear();
   app.setWorkspaceSlug("old-workspace");
   app.setUserId("user-a");
   app.store.scope = { userId: "user-a", workspaceSlug: "old-workspace" };
@@ -614,6 +634,39 @@ describe("Current Work scope rendering", () => {
     fireEvent.keyDown(dragHandle, { key: " " });
     expect(dragHandle).toHaveAttribute("aria-pressed", "false");
   });
+
+  it.each([
+    ["first", "last", "above", ["middle", "first", "last"]],
+    ["first", "last", "below", ["middle", "last", "first"]],
+    ["last", "first", "above", ["last", "first", "middle"]],
+    ["last", "first", "below", ["first", "last", "middle"]],
+  ] as const)(
+    "dropping the %s row on the %s row, %s its middle, saves that order",
+    (source, target, half, expected) => {
+      const ids = {
+        first: "240a5a6a-7a7a-4e4e-9b9b-000000000001",
+        middle: "240a5a6a-7a7a-4e4e-9b9b-000000000002",
+        last: "240a5a6a-7a7a-4e4e-9b9b-000000000003",
+      };
+      app.store.snapshot = {
+        revision: "1",
+        entries: (["first", "middle", "last"] as const).map((name) => ({ id: ids[name], kind: "text", text: name })),
+      };
+      render(<CurrentWorkSidebarSection />);
+      const row = (name: keyof typeof ids) => document.getElementById(`current-work-entry-${ids[name]}`)!;
+      vi.spyOn(row(target), "getBoundingClientRect").mockReturnValue({ top: 100, height: 20 } as DOMRect);
+      const dragged = { data: app.draggables.get(row(source))!.getInitialData() };
+      const dropTarget = app.dropTargets.get(row(target))!;
+
+      expect(dropTarget.canDrop({ source: dragged })).toBe(true);
+      dropTarget.onDrop({
+        source: dragged,
+        location: { current: { input: { clientY: half === "above" ? 105 : 115 } } },
+      });
+
+      expect(app.store.reorder).toHaveBeenCalledExactlyOnceWith(expected.map((name) => ids[name]));
+    }
+  );
 
   it("uses the row menu to reorder and does not steal focus after the user moves it", async () => {
     const pendingReorder = deferred<void>();

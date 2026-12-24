@@ -424,6 +424,17 @@ class TestProjectMemberRoleCap:
         pm.refresh_from_db()
         assert pm.role == MEMBER
 
+    def test_patch_of_a_removed_project_member_is_not_found(self, api_key_client, workspace, project, member_user):
+        """The role of an inactive row is not editable, and the request does not reactivate the member."""
+        pm = ProjectMember.objects.get(project=project, member=member_user)
+        ProjectMember.objects.filter(pk=pm.pk).update(is_active=False)
+
+        response = api_key_client.patch(f"{_members_url(workspace, project)}{pm.id}/", {"role": GUEST}, format="json")
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+        pm.refresh_from_db()
+        assert (pm.role, pm.is_active) == (MEMBER, False)
+
     def test_role_validation_requires_active_workspace_membership(self, workspace, project, member_user):
         WorkspaceMember.objects.filter(workspace=workspace, member=member_user).update(is_active=False)
         pm = ProjectMember.objects.get(project=project, member=member_user)
