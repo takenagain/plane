@@ -7,6 +7,7 @@
 import type { RefObject } from "react";
 import { useState } from "react";
 import { observer } from "mobx-react";
+import { useParams } from "next/navigation";
 // ui
 import { GANTT_TIMELINE_TYPE } from "@plane/types";
 import type { IBlockUpdateData } from "@plane/types";
@@ -50,6 +51,8 @@ export const IssueGanttSidebar = observer(function IssueGanttSidebar(props: Prop
     selectionHelpers,
     isEpic = false,
   } = props;
+  const params = useParams();
+  const workspaceSlug = params.workspaceSlug?.toString();
 
   const { getBlockById } = useTimeLineChart(GANTT_TIMELINE_TYPE.ISSUE);
 
@@ -100,6 +103,7 @@ export const IssueGanttSidebar = observer(function IssueGanttSidebar(props: Prop
                   id={block.id}
                   isLastChild={index === blockIds.length - 1}
                   isDragEnabled={enableReorder}
+                  workspaceSlug={workspaceSlug}
                   onDrop={handleOnDrop}
                 >
                   {(isDragging: boolean) => (

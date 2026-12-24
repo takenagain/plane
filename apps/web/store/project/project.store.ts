@@ -52,7 +52,12 @@ export interface IProjectStore {
   toggleOpenCollapsibleSection: (section: ProjectOverviewCollapsible) => void;
 
   // helper actions
-  processProjectAfterCreation: (workspaceSlug: string, data: TProject) => void;
+  processProjectAfterCreation: (
+    workspaceSlug: string,
+    data: TProject,
+    requestOwner: string | undefined,
+    deletionGeneration: number | undefined
+  ) => void;
 
   // fetch actions
   fetchPartialProjects: (workspaceSlug: string) => Promise<TPartialProject[]>;
@@ -293,11 +298,23 @@ export class ProjectStore implements IProjectStore {
    * @param workspaceSlug
    * @param data
    */
-  processProjectAfterCreation = (workspaceSlug: string, data: TProject) => {
+  processProjectAfterCreation = (
+    workspaceSlug: string,
+    data: TProject,
+    requestOwner: string | undefined,
+    deletionGeneration: number | undefined
+  ) => {
+    if (deletionGeneration === undefined) return;
+    const publishedRole = this.rootStore.user.permission.publishCreatedProjectRole(
+      workspaceSlug,
+      data.id,
+      requestOwner,
+      deletionGeneration,
+      data.member_role
+    );
+    if (!publishedRole) return;
     runInAction(() => {
       set(this.projectMap, [data.id], data);
-      // updating the user project role in workspaceProjectsPermissions
-      set(this.rootStore.user.permission.workspaceProjectsPermissions, [workspaceSlug, data.id], data.member_role);
     });
   };
 
@@ -533,9 +550,11 @@ export class ProjectStore implements IProjectStore {
    * @returns Promise<TProject>
    */
   createProject = async (workspaceSlug: string, data: any) => {
+    const requestOwner = this.rootStore.user.permission.getPermissionRequestOwner(workspaceSlug);
+    const deletionGeneration = this.rootStore.user.permission.getProjectCreationGeneration(workspaceSlug, requestOwner);
     try {
       const response = await this.projectService.createProject(workspaceSlug, data);
-      this.processProjectAfterCreation(workspaceSlug, response);
+      this.processProjectAfterCreation(workspaceSlug, response, requestOwner, deletionGeneration);
       return response;
     } catch (error) {
       console.log("Failed to create project from project store");
@@ -579,13 +598,20 @@ export class ProjectStore implements IProjectStore {
    * @returns Promise<void>
    */
   deleteProject = async (workspaceSlug: string, projectId: string) => {
+    const permissionRequestOwner = this.rootStore.user.permission.getPermissionRequestOwner(workspaceSlug);
     try {
       if (!this.projectMap?.[projectId]) return;
       await this.projectService.deleteProject(workspaceSlug, projectId);
+      let ownedDeletion = false;
       runInAction(() => {
+        ownedDeletion = this.rootStore.user.permission.removeDeletedProjectRole(
+          workspaceSlug,
+          projectId,
+          permissionRequestOwner
+        );
+        if (!ownedDeletion) return;
         delete this.projectMap[projectId];
         if (this.rootStore.favorite.entityMap[projectId]) this.rootStore.favorite.removeFavoriteFromStore(projectId);
-        delete this.rootStore.user.permission.workspaceProjectsPermissions[workspaceSlug][projectId];
       });
     } catch (error) {
       console.log("Failed to delete project from project store");

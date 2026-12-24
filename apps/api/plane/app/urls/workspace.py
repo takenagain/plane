@@ -42,10 +42,28 @@ from plane.app.views import (
     WorkspaceHomePreferenceViewSet,
     WorkspaceStickyViewSet,
     WorkspaceUserPreferenceViewSet,
+    CurrentWorkEntryCreateEndpoint,
+    CurrentWorkEntryDetailEndpoint,
+    CurrentWorkListEndpoint,
+    CurrentWorkOrderEndpoint,
+    CurrentWorkSearchEndpoint,
 )
 
 
 urlpatterns = [
+    path("workspaces/<str:slug>/current-work/", CurrentWorkListEndpoint.as_view(), name="current-work"),
+    path("workspaces/<str:slug>/current-work/search/", CurrentWorkSearchEndpoint.as_view(), name="current-work-search"),
+    path(
+        "workspaces/<str:slug>/current-work/entries/",
+        CurrentWorkEntryCreateEndpoint.as_view(),
+        name="current-work-entry",
+    ),
+    path("workspaces/<str:slug>/current-work/order/", CurrentWorkOrderEndpoint.as_view(), name="current-work-order"),
+    path(
+        "workspaces/<str:slug>/current-work/entries/<str:entry_id>/",
+        CurrentWorkEntryDetailEndpoint.as_view(),
+        name="current-work-entry-detail",
+    ),
     path(
         "workspace-slug-check/",
         WorkSpaceAvailabilityCheckEndpoint.as_view(),

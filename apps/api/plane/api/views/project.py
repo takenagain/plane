@@ -250,6 +250,37 @@ class ProjectListCreateAPIEndpoint(BaseAPIView):
 
             if serializer.is_valid():
                 with transaction.atomic():
+                    locked_workspace = Workspace.objects.select_for_update(of=("self",)).get(pk=workspace.id)
+                    membership_ids = {str(request.user.id)}
+                    for field in ("project_lead", "default_assignee"):
+                        member = serializer.validated_data.get(field)
+                        if member is not None:
+                            membership_ids.add(str(member.id))
+                    workspace_members = {
+                        str(member.member_id): member
+                        for member in WorkspaceMember.objects.select_for_update(of=("self",))
+                        .filter(workspace_id=locked_workspace.id, member_id__in=membership_ids)
+                        .order_by("id")
+                    }
+                    creator_membership = workspace_members.get(str(request.user.id))
+                    if (
+                        creator_membership is None
+                        or not creator_membership.is_active
+                        or creator_membership.role not in (ROLE.ADMIN.value, ROLE.MEMBER.value)
+                    ):
+                        return Response(
+                            {"error": "You do not have permission to create a project"},
+                            status=status.HTTP_403_FORBIDDEN,
+                        )
+                    for field in ("project_lead", "default_assignee"):
+                        member = serializer.validated_data.get(field)
+                        if member is not None:
+                            workspace_member = workspace_members.get(str(member.id))
+                            if workspace_member is None or not workspace_member.is_active:
+                                return Response(
+                                    {field: "The provided user is not a member of this workspace."},
+                                    status=status.HTTP_400_BAD_REQUEST,
+                                )
                     serializer.save()
 
                     # Add the creator as Administrator of the project.

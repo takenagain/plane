@@ -8,6 +8,7 @@ from .api import APIActivityLog, APIToken
 from .asset import FileAsset
 from .base import BaseModel
 from .cycle import Cycle, CycleIssue, CycleUserProperties
+from .current_work import CurrentWorkEntry, CurrentWorkList
 from .deploy_board import DeployBoard
 from .description import Description, DescriptionVersion
 from .device import Device, DeviceSession

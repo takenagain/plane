@@ -16,6 +16,7 @@ import type { TGroupedIssues, TIssue, TIssueMap, TPaginationData, ICalendarDate 
 // components
 import { cn, renderFormattedPayloadDate } from "@plane/utils";
 import { highlightIssueOnDrop } from "@/components/issues/issue-layouts/utils";
+import { isCurrentWorkEntrySource } from "@/components/workspace/sidebar/current-work.dnd";
 // helpers
 import { MONTHS_LIST } from "@plane/constants";
 // helpers
@@ -112,6 +113,7 @@ export const CalendarDayTile = observer(function CalendarDayTile(props: Props) {
     return combine(
       dropTargetForElements({
         element,
+        canDrop: ({ source }) => !isCurrentWorkEntrySource(source?.data),
         getData: () => ({ date: formattedDatePayload }),
         onDragEnter: () => {
           setIsDraggingOver(true);
@@ -121,6 +123,7 @@ export const CalendarDayTile = observer(function CalendarDayTile(props: Props) {
         },
         onDrop: ({ source, self }) => {
           setIsDraggingOver(false);
+          if (isCurrentWorkEntrySource(source?.data)) return;
           const sourceData = source?.data as { id: string; date: string } | undefined;
           const destinationData = self?.data as { date: string } | undefined;
           if (!sourceData || !destinationData) return;

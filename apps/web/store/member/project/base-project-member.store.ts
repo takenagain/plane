@@ -89,6 +89,10 @@ export class BaseProjectMemberStore implements IBaseProjectMemberStore {
   projectMemberFetchStatusMap: {
     [projectId: string]: boolean;
   } = {};
+  private projectMemberRoleUpdateGenerations: Record<string, number> = {};
+  private projectMemberRoleUpdateBaselines: Record<string, TProjectMembership> = {};
+  private projectMemberRoleUpdateConfirmedGenerations: Record<string, number> = {};
+  private projectMemberRoleUpdatePending: Record<string, Set<number>> = {};
   projectMemberMap: {
     [projectId: string]: Record<string, TProjectMembership>;
   } = {};
@@ -350,24 +354,38 @@ export class BaseProjectMemberStore implements IBaseProjectMemberStore {
     const memberDetails = this.getProjectMemberDetails(userId, projectId);
     if (!memberDetails || !memberDetails?.id) throw new Error("Member not found");
     // original data to revert back in case of error
-    const isCurrentUser = this.rootStore.user.data?.id === userId;
-    const membershipBeforeUpdate = { ...this.getProjectMembershipByUserId(userId, projectId) };
-    const permissionBeforeUpdate = isCurrentUser
-      ? this.rootStore.user.permission.getProjectRoleByWorkspaceSlugAndProjectId(workspaceSlug, projectId)
+    const actorId = this.rootStore.user.data?.id;
+    const isCurrentUser = actorId === userId;
+    const ownsActor = () => actorId !== undefined && this.rootStore.user.data?.id === actorId;
+    const requestKey = `${actorId ?? ""}\u0000${workspaceSlug}\u0000${projectId}\u0000${userId}`;
+    const requestGeneration = (this.projectMemberRoleUpdateGenerations[requestKey] ?? 0) + 1;
+    this.projectMemberRoleUpdateGenerations[requestKey] = requestGeneration;
+    const pendingRequests = (this.projectMemberRoleUpdatePending[requestKey] ??= new Set<number>());
+    pendingRequests.add(requestGeneration);
+    const currentMembership = this.getProjectMembershipByUserId(userId, projectId);
+    if (!this.projectMemberRoleUpdateBaselines[requestKey] && currentMembership) {
+      this.projectMemberRoleUpdateBaselines[requestKey] = { ...currentMembership };
+    }
+    const membershipBeforeUpdate =
+      this.projectMemberRoleUpdateBaselines[requestKey] ?? (currentMembership ? { ...currentMembership } : undefined);
+    const permissionRequest = isCurrentUser
+      ? this.rootStore.user.permission.beginCurrentProjectRoleUpdate(workspaceSlug, projectId)
       : undefined;
     const updatedProjectRole = this.getProjectMemberRoleForUpdate(projectId, userId, role);
     try {
       runInAction(() => {
-        set(this.projectMemberMap, [projectId, userId, "original_role"], role);
-        set(this.projectMemberMap, [projectId, userId, "role"], updatedProjectRole);
-        if (isCurrentUser) {
-          set(
-            this.rootStore.user.permission.workspaceProjectsPermissions,
-            [workspaceSlug, projectId],
+        if (ownsActor()) {
+          set(this.projectMemberMap, [projectId, userId, "original_role"], role);
+          set(this.projectMemberMap, [projectId, userId, "role"], updatedProjectRole);
+        }
+        if (ownsActor() && isCurrentUser && permissionRequest) {
+          this.rootStore.user.permission.publishCurrentProjectRoleUpdate(
+            workspaceSlug,
+            projectId,
+            permissionRequest,
             updatedProjectRole
           );
         }
-        set(this.rootStore.user.permission.projectUserInfo, [workspaceSlug, projectId, "role"], updatedProjectRole);
       });
       const response = await this.projectMemberService.updateProjectMember(
         workspaceSlug,
@@ -377,22 +395,59 @@ export class BaseProjectMemberStore implements IBaseProjectMemberStore {
           role,
         }
       );
+      const confirmedRole = response?.role ?? updatedProjectRole;
+      if (ownsActor()) {
+        const baseline = this.projectMemberRoleUpdateBaselines[requestKey];
+        const confirmedGeneration = this.projectMemberRoleUpdateConfirmedGenerations[requestKey] ?? 0;
+        if (baseline && requestGeneration >= confirmedGeneration) {
+          this.projectMemberRoleUpdateBaselines[requestKey] =
+            baseline.id === null
+              ? { ...baseline, role: confirmedRole }
+              : { ...baseline, role: confirmedRole, original_role: response?.original_role ?? role };
+          this.projectMemberRoleUpdateConfirmedGenerations[requestKey] = requestGeneration;
+        }
+      }
+      pendingRequests.delete(requestGeneration);
+      if (pendingRequests.size === 0) {
+        if (ownsActor()) {
+          const settledMembership = this.projectMemberRoleUpdateBaselines[requestKey] ?? membershipBeforeUpdate;
+          set(this.projectMemberMap, [projectId, userId, "original_role"], settledMembership?.original_role);
+          set(this.projectMemberMap, [projectId, userId, "role"], settledMembership?.role);
+        }
+        delete this.projectMemberRoleUpdateBaselines[requestKey];
+        delete this.projectMemberRoleUpdateConfirmedGenerations[requestKey];
+        delete this.projectMemberRoleUpdatePending[requestKey];
+      }
+      if (ownsActor() && isCurrentUser && permissionRequest) {
+        this.rootStore.user.permission.settleCurrentProjectRoleUpdate(
+          workspaceSlug,
+          projectId,
+          permissionRequest,
+          true,
+          confirmedRole
+        );
+      }
       return response;
     } catch (error) {
       // revert back to original members in case of error
       runInAction(() => {
-        set(this.projectMemberMap, [projectId, userId, "original_role"], membershipBeforeUpdate?.original_role);
-        set(this.projectMemberMap, [projectId, userId, "role"], membershipBeforeUpdate?.role);
-        if (isCurrentUser) {
-          set(
-            this.rootStore.user.permission.workspaceProjectsPermissions,
-            [workspaceSlug, projectId],
-            membershipBeforeUpdate?.original_role
-          );
-          set(
-            this.rootStore.user.permission.projectUserInfo,
-            [workspaceSlug, projectId, "role"],
-            permissionBeforeUpdate
+        pendingRequests.delete(requestGeneration);
+        if (pendingRequests.size === 0) {
+          if (ownsActor()) {
+            const confirmedMembership = this.projectMemberRoleUpdateBaselines[requestKey] ?? membershipBeforeUpdate;
+            set(this.projectMemberMap, [projectId, userId, "original_role"], confirmedMembership?.original_role);
+            set(this.projectMemberMap, [projectId, userId, "role"], confirmedMembership?.role);
+          }
+          delete this.projectMemberRoleUpdateBaselines[requestKey];
+          delete this.projectMemberRoleUpdateConfirmedGenerations[requestKey];
+          delete this.projectMemberRoleUpdatePending[requestKey];
+        }
+        if (ownsActor() && isCurrentUser && permissionRequest) {
+          this.rootStore.user.permission.settleCurrentProjectRoleUpdate(
+            workspaceSlug,
+            projectId,
+            permissionRequest,
+            false
           );
         }
       });

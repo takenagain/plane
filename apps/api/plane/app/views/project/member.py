@@ -7,6 +7,7 @@ import uuid
 
 from rest_framework.response import Response
 from rest_framework import status
+from django.db import transaction
 from django.db.models import Min
 
 # Module imports
@@ -36,6 +37,25 @@ def _without_personal_fields(data, project_member, user):
     return data
 
 
+def _lock_project_membership_rows(slug, project_id, member_ids):
+    project = Project.objects.select_for_update(of=("self",)).get(pk=project_id, workspace__slug=slug)
+    project_members = list(
+        ProjectMember.objects.select_for_update(of=("self",))
+        .filter(project_id=project_id, member_id__in=member_ids)
+        .order_by("project_id", "member_id", "id")
+    )
+    workspace_members = list(
+        WorkspaceMember.objects.select_for_update(of=("self",))
+        .filter(workspace_id=project.workspace_id, member_id__in=member_ids)
+        .order_by("id")
+    )
+    return (
+        project,
+        {str(member.member_id): member for member in project_members},
+        {str(member.member_id): member for member in workspace_members},
+    )
+
+
 class ProjectMemberViewSet(BaseViewSet):
     serializer_class = ProjectMemberAdminSerializer
     model = ProjectMember
@@ -56,12 +76,10 @@ class ProjectMemberViewSet(BaseViewSet):
         )
 
     @allow_permission([ROLE.ADMIN])
+    @transaction.atomic
     def create(self, request, slug, project_id):
         # Get the list of members to be added to the project and their roles i.e. the user_id and the role
         members = request.data.get("members", [])
-
-        # get the project
-        project = Project.objects.get(pk=project_id, workspace__slug=slug)
 
         # Check if the members array is empty
         if not len(members):
@@ -70,13 +88,10 @@ class ProjectMemberViewSet(BaseViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # Initialize the bulk arrays
-        bulk_project_members = []
-        bulk_issue_props = []
-
         # One entry per member, each with a real integer role: the checks below compare integers, and
         # bulk_create / bulk_update skip model validation, so a string "20" or a repeated member_id
-        # would otherwise reach the database unchecked
+        # would otherwise reach the database unchecked. This needs no database row, so it runs before
+        # any lock is taken, and every query below uses the normalized IDs.
         valid_roles = {ROLE.ADMIN.value, ROLE.MEMBER.value, ROLE.GUEST.value}
         member_roles = {}
         for member in members:
@@ -93,18 +108,60 @@ class ProjectMemberViewSet(BaseViewSet):
                 return Response({"error": "Each member can only be added once"}, status=status.HTTP_400_BAD_REQUEST)
             member_roles[member_id] = role
 
-        # check the workspace role of the new user
-        for member in member_roles:
-            workspace_member_role = WorkspaceMember.objects.get(
-                workspace__slug=slug, member=member, is_active=True
-            ).role
-            if workspace_member_role in [20] and member_roles.get(member) in [5, 15]:
+        # get the project
+        # Serialize inserts too: a missing ProjectMember row has no row lock
+        # for Current Work, workspace membership, or invitation paths to share.
+        # The project row is the common parent lock for this target's membership
+        # creation, and follows Current Work's project-before-ProjectMember order.
+        project = Project.objects.select_for_update(of=("self",)).get(pk=project_id, workspace__slug=slug)
+
+        locked_member_ids = [*member_roles, str(request.user.id)]
+        # Keep the shared membership transition ordered with Current Work and
+        # workspace removal/restoration: existing ProjectMember rows first,
+        # then WorkspaceMember rows, and hold both through the writes below.
+        locked_project_members = {
+            str(project_member.member_id): project_member
+            for project_member in ProjectMember.objects.select_for_update(of=("self",))
+            .filter(project_id=project_id, member_id__in=locked_member_ids)
+            .order_by("project_id", "member_id", "id")
+        }
+        locked_workspace_members = {
+            str(workspace_member.member_id): workspace_member
+            for workspace_member in WorkspaceMember.objects.select_for_update(of=("self",))
+            .filter(workspace_id=project.workspace_id, member_id__in=locked_member_ids)
+            .order_by("id")
+        }
+
+        # The decorator authorized before the lock wait. Recheck the caller's
+        # active project/workspace role against these locked rows before writes.
+        requesting_project_member = locked_project_members.get(str(request.user.id))
+        requesting_workspace_member = locked_workspace_members.get(str(request.user.id))
+        if (
+            not requesting_project_member
+            or not requesting_project_member.is_active
+            or not requesting_workspace_member
+            or not requesting_workspace_member.is_active
+            or (
+                requesting_project_member.role != ROLE.ADMIN.value
+                and requesting_workspace_member.role != ROLE.ADMIN.value
+            )
+        ):
+            return Response(
+                {"error": "You do not have permission to add project members"}, status=status.HTTP_403_FORBIDDEN
+            )
+
+        # Validate each requested role against the target's current locked workspace role.
+        for member_id, role in member_roles.items():
+            target_workspace_member = locked_workspace_members.get(member_id)
+            if not target_workspace_member or not target_workspace_member.is_active:
+                return Response({"error": "Workspace member not found"}, status=status.HTTP_404_NOT_FOUND)
+            if target_workspace_member.role in [20] and role in [5, 15]:
                 return Response(
                     {"error": "You cannot add a user with role lower than the workspace role"},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
-            if workspace_member_role in [5] and member_roles.get(member) in [15, 20]:
+            if target_workspace_member.role in [5] and role in [15, 20]:
                 return Response(
                     {"error": "You cannot add a user with role higher than the workspace role"},
                     status=status.HTTP_400_BAD_REQUEST,
@@ -112,23 +169,19 @@ class ProjectMemberViewSet(BaseViewSet):
 
         # Like partial_update: an active member whose role is equal to or higher than the requester's
         # can't have it changed here, unless the requester is a workspace admin
-        is_workspace_admin = WorkspaceMember.objects.filter(
-            workspace__slug=slug, member=request.user, is_active=True, role=ROLE.ADMIN.value
-        ).exists()
-        requester_role = (
-            ProjectMember.objects.filter(project_id=project_id, member=request.user, is_active=True)
-            .values_list("role", flat=True)
-            .first()
-        )
+        is_workspace_admin = requesting_workspace_member.role == ROLE.ADMIN.value
 
         # Update roles in the members array based on the member_roles dictionary and set is_active to True
-        for project_member in ProjectMember.objects.filter(project_id=project_id, member_id__in=member_roles):
-            new_role = member_roles[str(project_member.member_id)]
+        existing_project_members = []
+        for member_id, new_role in member_roles.items():
+            project_member = locked_project_members.get(member_id)
+            if project_member is None:
+                continue
             if (
                 not is_workspace_admin
                 and project_member.is_active
                 and project_member.role != new_role
-                and (requester_role is None or project_member.role >= requester_role)
+                and project_member.role >= requesting_project_member.role
             ):
                 return Response(
                     {"error": "You cannot update the role of a member with a role equal to or higher than your own"},
@@ -136,10 +189,14 @@ class ProjectMemberViewSet(BaseViewSet):
                 )
             project_member.role = new_role
             project_member.is_active = True
-            bulk_project_members.append(project_member)
+            existing_project_members.append(project_member)
 
         # Update the roles of the existing members
-        ProjectMember.objects.bulk_update(bulk_project_members, ["is_active", "role"], batch_size=100)
+        if existing_project_members:
+            ProjectMember.objects.bulk_update(existing_project_members, ["is_active", "role"], batch_size=100)
+
+        bulk_project_members = []
+        bulk_issue_props = []
 
         # Get the minimum sort_order for each member in the workspace
         member_sort_orders = (
@@ -186,14 +243,16 @@ class ProjectMemberViewSet(BaseViewSet):
             member_id__in=member_roles,
         )
         # Send emails to notify the users
-        [
-            project_add_user_email.delay(
-                base_host(request=request, is_app=True),
-                project_member.id,
-                request.user.id,
+        app_host = base_host(request=request, is_app=True)
+        requesting_user_id = request.user.id
+        for project_member in project_members:
+            transaction.on_commit(
+                lambda project_member_id=project_member.id: project_add_user_email.delay(
+                    app_host,
+                    project_member_id,
+                    requesting_user_id,
+                )
             )
-            for project_member in project_members
-        ]
         # Serialize the project members
         serializer = ProjectMemberRoleSerializer(project_members, many=True)
         # Return the serialized data
@@ -256,8 +315,41 @@ class ProjectMemberViewSet(BaseViewSet):
 
     # Only project admins (or workspace admins in the project) may edit membership rows
     @allow_permission([ROLE.ADMIN])
+    @transaction.atomic
     def partial_update(self, request, slug, project_id, pk):
-        project_member = ProjectMember.objects.get(pk=pk, workspace__slug=slug, project_id=project_id, is_active=True)
+        target_member_id = (
+            ProjectMember.objects.filter(pk=pk, workspace__slug=slug, project_id=project_id)
+            .values_list("member_id", flat=True)
+            .first()
+        )
+        if target_member_id is None:
+            return Response({"error": "Project member not found"}, status=status.HTTP_404_NOT_FOUND)
+        _, project_members, workspace_members = _lock_project_membership_rows(
+            slug, project_id, {str(target_member_id), str(request.user.id)}
+        )
+        project_member = project_members.get(str(target_member_id))
+        requested_project_member = project_members.get(str(request.user.id))
+        target_workspace_member = workspace_members.get(str(target_member_id))
+        requester_workspace_member = workspace_members.get(str(request.user.id))
+        if not project_member or str(project_member.id) != str(pk) or not project_member.is_active:
+            return Response({"error": "Project member not found"}, status=status.HTTP_404_NOT_FOUND)
+        if (
+            not requested_project_member
+            or not requested_project_member.is_active
+            or not requester_workspace_member
+            or not requester_workspace_member.is_active
+        ):
+            return Response(
+                {"error": "You do not have permission to update project members"}, status=status.HTTP_403_FORBIDDEN
+            )
+        if not target_workspace_member or not target_workspace_member.is_active:
+            return Response({"error": "Project member not found"}, status=status.HTTP_404_NOT_FOUND)
+        requester_workspace_role = requester_workspace_member.role
+        is_workspace_admin = requester_workspace_role == ROLE.ADMIN.value
+        if not is_workspace_admin and requested_project_member.role < ROLE.ADMIN.value:
+            return Response(
+                {"error": "You do not have permission to update project members"}, status=status.HTTP_403_FORBIDDEN
+            )
 
         # Personal fields can only be changed by the member who owns them
         if project_member.member_id != request.user.id and any(f in request.data for f in PERSONAL_MEMBER_FIELDS):
@@ -267,14 +359,7 @@ class ProjectMemberViewSet(BaseViewSet):
             )
 
         # Fetch the target's workspace role (used to cap the new project role)
-        target_workspace_role = WorkspaceMember.objects.get(
-            workspace__slug=slug, member=project_member.member, is_active=True
-        ).role
-        # Fetch the requester's workspace role to decide if they may bypass project-role checks
-        requester_workspace_role = WorkspaceMember.objects.get(
-            workspace__slug=slug, member=request.user, is_active=True
-        ).role
-        is_workspace_admin = requester_workspace_role == ROLE.ADMIN.value
+        target_workspace_role = target_workspace_member.role
 
         # Check if the user is not editing their own role if they are not an admin
         if request.user.id == project_member.member_id and not is_workspace_admin:
@@ -283,13 +368,6 @@ class ProjectMemberViewSet(BaseViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         # Check while updating user roles
-        requested_project_member = ProjectMember.objects.get(
-            project_id=project_id,
-            workspace__slug=slug,
-            member=request.user,
-            is_active=True,
-        )
-
         if "role" in request.data:
             # Only Admins can modify roles
             if requested_project_member.role < ROLE.ADMIN.value and not is_workspace_admin:
@@ -350,21 +428,36 @@ class ProjectMemberViewSet(BaseViewSet):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     @allow_permission([ROLE.ADMIN])
+    @transaction.atomic
     def destroy(self, request, slug, project_id, pk):
-        project_member = ProjectMember.objects.get(
-            workspace__slug=slug,
-            project_id=project_id,
-            pk=pk,
-            member__is_bot=False,
-            is_active=True,
+        target_member_id = (
+            ProjectMember.objects.filter(pk=pk, workspace__slug=slug, project_id=project_id, member__is_bot=False)
+            .values_list("member_id", flat=True)
+            .first()
         )
-        # check requesting user role
-        requesting_project_member = ProjectMember.objects.get(
-            workspace__slug=slug,
-            member=request.user,
-            project_id=project_id,
-            is_active=True,
+        if target_member_id is None:
+            return Response({"error": "Project member not found"}, status=status.HTTP_404_NOT_FOUND)
+        _, project_members, workspace_members = _lock_project_membership_rows(
+            slug, project_id, {str(target_member_id), str(request.user.id)}
         )
+        project_member = project_members.get(str(target_member_id))
+        requesting_project_member = project_members.get(str(request.user.id))
+        requester_workspace_member = workspace_members.get(str(request.user.id))
+        if not project_member or str(project_member.id) != str(pk) or not project_member.is_active:
+            return Response({"error": "Project member not found"}, status=status.HTTP_404_NOT_FOUND)
+        if (
+            not requesting_project_member
+            or not requesting_project_member.is_active
+            or not requester_workspace_member
+            or not requester_workspace_member.is_active
+        ):
+            return Response(
+                {"error": "You do not have permission to remove project members"}, status=status.HTTP_403_FORBIDDEN
+            )
+        if requester_workspace_member.role != ROLE.ADMIN.value and requesting_project_member.role < ROLE.ADMIN.value:
+            return Response(
+                {"error": "You do not have permission to remove project members"}, status=status.HTTP_403_FORBIDDEN
+            )
         # User cannot remove himself
         if str(project_member.id) == str(requesting_project_member.id):
             return Response(
@@ -379,25 +472,38 @@ class ProjectMemberViewSet(BaseViewSet):
             )
 
         project_member.is_active = False
-        project_member.save()
+        project_member.save(update_fields=["is_active", "updated_at", "updated_by"])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
+    @transaction.atomic
     def leave(self, request, slug, project_id):
-        project_member = ProjectMember.objects.get(
-            workspace__slug=slug,
-            project_id=project_id,
-            member=request.user,
-            is_active=True,
+        project = Project.objects.select_for_update(of=("self",)).get(pk=project_id, workspace__slug=slug)
+        project_members = list(
+            ProjectMember.objects.select_for_update(of=("self",))
+            .filter(workspace_id=project.workspace_id, project_id=project_id)
+            .order_by("project_id", "id")
         )
+        project_member = next(
+            (
+                member
+                for member in project_members
+                if str(member.member_id) == str(request.user.id) and member.is_active
+            ),
+            None,
+        )
+        workspace_member = (
+            WorkspaceMember.objects.select_for_update(of=("self",))
+            .filter(workspace_id=project.workspace_id, member=request.user, is_active=True)
+            .first()
+        )
+        if not project_member or not workspace_member:
+            return Response({"error": "You do not have an active project membership"}, status=status.HTTP_403_FORBIDDEN)
 
         # Check if the leaving user is the only admin of the project
         if (
             project_member.role == 20
-            and not ProjectMember.objects.filter(
-                workspace__slug=slug, project_id=project_id, role=20, is_active=True
-            ).count()
-            > 1
+            and sum(1 for member in project_members if member.is_active and member.role == ROLE.ADMIN.value) <= 1
         ):
             return Response(
                 {
@@ -407,7 +513,7 @@ class ProjectMemberViewSet(BaseViewSet):
             )
         # Deactivate the user
         project_member.is_active = False
-        project_member.save()
+        project_member.save(update_fields=["is_active", "updated_at", "updated_by"])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -462,9 +568,10 @@ class ProjectMemberPreferenceEndpoint(BaseAPIView):
         serializer = ProjectMemberPreferenceSerializer(project_member, {"preferences": request.data}, partial=True)
 
         if serializer.is_valid():
-            serializer.save()
-
-            return Response({"preferences": serializer.data["preferences"]}, status=status.HTTP_200_OK)
+            project_member.preferences = serializer.validated_data["preferences"]
+            project_member.updated_by = request.user
+            project_member.save(update_fields=["preferences", "updated_by", "updated_at"])
+            return Response({"preferences": project_member.preferences}, status=status.HTTP_200_OK)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])

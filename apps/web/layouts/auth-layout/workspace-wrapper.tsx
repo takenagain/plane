@@ -4,6 +4,7 @@
  * See the LICENSE file for details.
  */
 
+import { useEffect, useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
@@ -36,6 +37,7 @@ import { useMember } from "@/hooks/store/use-member";
 import { useProject } from "@/hooks/store/use-project";
 import { useProjectState } from "@/hooks/store/use-project-state";
 import { useWorkspace } from "@/hooks/store/use-workspace";
+import { useCurrentWork } from "@/hooks/store/use-current-work";
 import { useUser, useUserPermissions } from "@/hooks/store/user";
 import { usePlatformOS } from "@/hooks/use-platform-os";
 
@@ -44,12 +46,15 @@ interface IWorkspaceAuthWrapper {
   isLoading?: boolean;
 }
 
+let nextPermissionScopeGeneration = 0;
+
 export const WorkspaceAuthWrapper = observer(function WorkspaceAuthWrapper(props: IWorkspaceAuthWrapper) {
   const { children, isLoading: isParentLoading = false } = props;
   // router params
   const { workspaceSlug } = useParams();
   // store hooks
   const { signOut, data: currentUser } = useUser();
+  const currentWork = useCurrentWork();
   const { fetchPartialProjects } = useProject();
   const { fetchFavorite } = useFavorite();
   const {
@@ -57,9 +62,41 @@ export const WorkspaceAuthWrapper = observer(function WorkspaceAuthWrapper(props
   } = useMember();
   const { workspaces, fetchSidebarNavigationPreferences, fetchProjectNavigationPreferences } = useWorkspace();
   const { isMobile } = usePlatformOS();
-  const { loader, workspaceInfoBySlug, fetchUserWorkspaceInfo, fetchUserProjectPermissions, allowPermissions } =
-    useUserPermissions();
+  const {
+    loader,
+    workspaceInfoBySlug,
+    activateWorkspacePermissionScope,
+    clearWorkspacePermissionScope,
+    settleWorkspacePermissionScope,
+    fetchUserWorkspaceInfo,
+    fetchUserProjectPermissions,
+    allowPermissions,
+  } = useUserPermissions();
   const { fetchWorkspaceStates } = useProjectState();
+  const currentWorkContextVersion = currentWork.contextVersion;
+  const permissionScopeKey =
+    currentUser?.id && workspaceSlug ? JSON.stringify([currentUser.id, workspaceSlug.toString()]) : undefined;
+  const permissionScopeGeneration = useRef<{ key: string | undefined; generation: number } | undefined>(undefined);
+  if (!permissionScopeGeneration.current || permissionScopeGeneration.current.key !== permissionScopeKey) {
+    permissionScopeGeneration.current = {
+      key: permissionScopeKey,
+      generation: ++nextPermissionScopeGeneration,
+    };
+  }
+  const permissionGeneration = permissionScopeGeneration.current.generation;
+  const lastPermissionRefresh = useRef<{
+    generation: number;
+    workspaceData: unknown;
+    workspaceError: unknown;
+    projectData: unknown;
+    projectError: unknown;
+  }>({
+    generation: -1,
+    workspaceData: undefined,
+    workspaceError: undefined,
+    projectData: undefined,
+    projectError: undefined,
+  });
   // derived values
   const canPerformWorkspaceMemberActions = allowPermissions(
     [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
@@ -68,19 +105,89 @@ export const WorkspaceAuthWrapper = observer(function WorkspaceAuthWrapper(props
   const allWorkspaces = workspaces ? Object.values(workspaces) : undefined;
   const currentWorkspace =
     (allWorkspaces && allWorkspaces.find((workspace) => workspace?.slug === workspaceSlug)) || undefined;
+  const hasCurrentWorkspace = !!currentWorkspace;
   const currentWorkspaceInfo = workspaceSlug && workspaceInfoBySlug(workspaceSlug.toString());
+  const permissionRequestOwner = currentUser?.id ? `${currentUser.id}:${permissionGeneration}` : undefined;
+
+  useLayoutEffect(() => {
+    const slug = workspaceSlug?.toString();
+    if (!slug || !currentUser?.id || !hasCurrentWorkspace || !permissionRequestOwner) {
+      clearWorkspacePermissionScope();
+      return;
+    }
+    activateWorkspacePermissionScope(slug, permissionRequestOwner);
+    return () => clearWorkspacePermissionScope(slug, permissionRequestOwner);
+  }, [
+    activateWorkspacePermissionScope,
+    clearWorkspacePermissionScope,
+    currentUser?.id,
+    hasCurrentWorkspace,
+    permissionRequestOwner,
+    workspaceSlug,
+  ]);
 
   // fetching user workspace information
-  useSWR(
-    workspaceSlug && currentWorkspace ? WORKSPACE_MEMBER_ME_INFORMATION(workspaceSlug.toString()) : null,
-    workspaceSlug && currentWorkspace ? () => fetchUserWorkspaceInfo(workspaceSlug.toString()) : null,
+  const workspaceMemberInfo = useSWR(
+    workspaceSlug && currentWorkspace && currentUser?.id
+      ? [WORKSPACE_MEMBER_ME_INFORMATION(workspaceSlug.toString()), currentUser.id, permissionGeneration]
+      : null,
+    workspaceSlug && currentWorkspace && permissionRequestOwner
+      ? () => fetchUserWorkspaceInfo(workspaceSlug.toString(), permissionRequestOwner)
+      : null,
     { revalidateIfStale: false, revalidateOnFocus: false }
   );
-  useSWR(
-    workspaceSlug && currentWorkspace ? WORKSPACE_PROJECTS_ROLES_INFORMATION(workspaceSlug.toString()) : null,
-    workspaceSlug && currentWorkspace ? () => fetchUserProjectPermissions(workspaceSlug.toString()) : null,
+  const projectRoleInfo = useSWR(
+    workspaceSlug && currentWorkspace && currentUser?.id
+      ? [WORKSPACE_PROJECTS_ROLES_INFORMATION(workspaceSlug.toString()), currentUser.id, permissionGeneration]
+      : null,
+    workspaceSlug && currentWorkspace && permissionRequestOwner
+      ? () => fetchUserProjectPermissions(workspaceSlug.toString(), permissionRequestOwner)
+      : null,
     { revalidateIfStale: false, revalidateOnFocus: false }
   );
+
+  useEffect(() => {
+    const slug = workspaceSlug?.toString();
+    if (!slug || !currentUser?.id || !currentWorkspace || workspaceMemberInfo.isLoading || projectRoleInfo.isLoading) {
+      return;
+    }
+    if (permissionRequestOwner) settleWorkspacePermissionScope(slug, permissionRequestOwner);
+    const expectedScope = { userId: currentUser.id, workspaceSlug: slug };
+    if (!currentWork.isScopeCurrent(expectedScope)) return;
+    const previous = lastPermissionRefresh.current;
+    if (
+      previous?.generation === permissionGeneration &&
+      previous.workspaceData === workspaceMemberInfo.data &&
+      previous.workspaceError === workspaceMemberInfo.error &&
+      previous.projectData === projectRoleInfo.data &&
+      previous.projectError === projectRoleInfo.error
+    ) {
+      return;
+    }
+    lastPermissionRefresh.current = {
+      generation: permissionGeneration,
+      workspaceData: workspaceMemberInfo.data,
+      workspaceError: workspaceMemberInfo.error,
+      projectData: projectRoleInfo.data,
+      projectError: projectRoleInfo.error,
+    };
+    void currentWork.refreshAfterPermissionChange(expectedScope, currentWorkContextVersion).catch(() => undefined);
+  }, [
+    currentUser?.id,
+    currentWorkContextVersion,
+    currentWork,
+    permissionGeneration,
+    permissionRequestOwner,
+    settleWorkspacePermissionScope,
+    projectRoleInfo.data,
+    projectRoleInfo.error,
+    projectRoleInfo.isLoading,
+    workspaceMemberInfo.data,
+    workspaceMemberInfo.error,
+    workspaceMemberInfo.isLoading,
+    workspaceSlug,
+    currentWorkspace,
+  ]);
 
   // fetching workspace projects
   useSWR(
