@@ -53,6 +53,13 @@ vi.mock("@/components/issues/issue-layouts/properties", () => ({ IssueProperties
 vi.mock("@/components/issues/issue-layouts/properties/all-properties", () => ({ IssueProperties: () => null }));
 vi.mock("@/components/issues/issue-detail/issue-identifier", () => ({ IssueIdentifier: () => null }));
 vi.mock("@/components/issues/issue-layouts/calendar/issue-blocks", () => ({ CalendarIssueBlocks: () => null }));
+vi.mock("@/components/issues/issue-layouts/calendar/issue-block", () => ({
+  CalendarIssueBlock: ({ ref }: { ref?: React.Ref<HTMLAnchorElement> }) => (
+    <a ref={ref} href="#work-item">
+      Offered item
+    </a>
+  ),
+}));
 vi.mock("@/components/issues/issue-layouts/utils", () => ({
   HIGHLIGHT_CLASS: "highlight",
   HIGHLIGHT_WITH_LINE: "highlight-with-line",
@@ -69,6 +76,7 @@ vi.mock("@/hooks/store/use-kanban-view", () => ({
 vi.mock("@/hooks/store/use-project", () => ({ useProject: () => ({ getProjectIdentifierById: () => "ACME" }) }));
 vi.mock("@/hooks/store/use-issue-detail", () => ({
   useIssueDetail: () => ({
+    issue: { getIssueById: (id: string) => issuesMap[id] },
     getIsIssuePeeked: () => false,
     peekIssue: undefined,
     setPeekIssue: vi.fn(),
@@ -88,6 +96,7 @@ vi.mock("@/hooks/use-platform-os", () => ({ usePlatformOS: () => ({ isMobile: fa
 
 import { GanttDnDHOC } from "@/components/gantt-chart/sidebar/gantt-dnd-HOC";
 import { CalendarDayTile } from "@/components/issues/issue-layouts/calendar/day-tile";
+import { CalendarIssueBlockRoot } from "@/components/issues/issue-layouts/calendar/issue-block-root";
 import { KanbanIssueBlock } from "@/components/issues/issue-layouts/kanban/block";
 import { KanbanDeleteDropZone } from "@/components/issues/issue-layouts/kanban/kanban-delete-drop-zone";
 import { IssueBlock } from "@/components/issues/issue-layouts/list/block";
@@ -109,7 +118,9 @@ const currentWorkRow: TSource = {
   },
 };
 
-const issuesMap = { [issueId]: { id: issueId, name: "Offered item", project_id: "project-1", created_at: "x" } };
+const issuesMap: Record<string, object> = {
+  [issueId]: { id: issueId, name: "Offered item", project_id: "project-1", created_at: "x" },
+};
 const shared = {
   issueId,
   issuesMap: issuesMap as never,
@@ -144,6 +155,14 @@ const timelineRow = (onDrop = vi.fn()) => (
     {() => null}
   </GanttDnDHOC>
 );
+const calendarItem = () => (
+  <CalendarIssueBlockRoot
+    issueId={issueId}
+    quickActions={() => null}
+    isDragDisabled={false}
+    canEditProperties={() => true}
+  />
+);
 const calendarDay = (handleDragAndDrop = vi.fn(async () => undefined)) => (
   <CalendarDayTile
     issuesFilterStore={{} as never}
@@ -177,6 +196,7 @@ describe("work items offered to Current Work", () => {
     ["list row", listRow],
     ["board card", boardCard],
     ["timeline row", () => timelineRow()],
+    ["calendar item", calendarItem],
   ])("%s can be dragged and is read as its own work item", (_name, element) => {
     render(element());
     expect(registered.draggables).toHaveLength(1);

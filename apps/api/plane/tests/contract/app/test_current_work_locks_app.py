@@ -11,6 +11,14 @@ assertion depends on a sleep.
 Foreign keys are checked at commit with FOR KEY SHARE, which waits for FOR UPDATE but not for FOR NO KEY UPDATE. The
 tests named ``with_for_update`` run the same rivals with the stronger lock put back, to show that the scenario can
 detect the problem at all.
+
+Not covered here: adding members through the public API, whether a worker on its own connection sees a new project, and
+a deadlock caused by an ordinary issue, comment or activity. For those writes the control only shows that they wait.
+
+Every connection has a lock and a statement time limit, and a rival that is still running fails its test. Neither can
+end a thread that hangs outside PostgreSQL, so give the whole run a limit too, and count reaching it as a failure:
+``timeout -k 30 600 pytest plane/tests/contract/app/test_current_work_locks_app.py``. Accepting an invitation clears the
+cache, so the run needs a disposable Valkey as well as a disposable PostgreSQL.
 """
 
 import re
@@ -22,6 +30,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 from django.db import DatabaseError, connection, connections, transaction
+from django.db.backends.signals import connection_created
 from rest_framework import status
 from rest_framework.test import APIClient
 
@@ -39,7 +48,11 @@ from plane.db.models import (
 )
 
 ADMIN, MEMBER, GUEST = 20, 15, 5
-# Far above PostgreSQL's default deadlock_timeout of one second.
+# Seconds. PostgreSQL looks for a deadlock after ``deadlock_timeout``, one second by default. The time limits come much
+# later, so they cannot cancel a request that PostgreSQL would have reported as a deadlock. The lock limit is the one
+# that also covers the foreign-key checks inside COMMIT.
+LOCK_TIMEOUT, STATEMENT_TIMEOUT = 10, 15
+# How long a test waits for a thread.
 LIMIT = 20
 
 pytestmark = [pytest.mark.contract, pytest.mark.django_db(transaction=True)]
@@ -50,8 +63,66 @@ def _no_tasks(mock_celery):
     """Tasks are not part of these races."""
 
 
+def set_time_limits(connection, **_):
+    # Outside a transaction, because a rollback would undo SET.
+    with connection.cursor() as cursor:
+        cursor.execute(f"SET lock_timeout = '{LOCK_TIMEOUT}s'")
+        cursor.execute(f"SET statement_timeout = '{STATEMENT_TIMEOUT}s'")
+
+
+@contextmanager
+def time_limits():
+    """Limit the current connection and every connection that any thread opens meanwhile."""
+    connection_created.connect(set_time_limits)
+    try:
+        if connection.connection is None:
+            connection.ensure_connection()
+        else:
+            set_time_limits(connection)
+        yield
+    finally:
+        connection_created.disconnect(set_time_limits)
+
+
+def fail_if_a_rival_is_running():
+    if running := [thread for thread in threading.enumerate() if isinstance(thread, Rival)]:
+        pytest.fail(f"still running and may hold locks: {running}")
+
+
+@pytest.fixture(autouse=True)
+def _limited(transactional_db):
+    # Django closes the connection after it has emptied the tables, so the limits also cover that and then end.
+    fail_if_a_rival_is_running()
+    with time_limits():
+        yield
+    fail_if_a_rival_is_running()
+
+
+class UnsupportedLock(AssertionError):
+    """A locking statement whose locked table ``locked_table`` cannot tell."""
+
+
+def locked_table(sql):
+    """The table whose rows a statement locks, or None if it locks none.
+
+    A table that is only read, in a subquery or a join, must not count. PostgreSQL names the locked table in ``OF``.
+    Without ``OF`` it locks every table of the query, so that is accepted only for a query on a single table.
+    """
+    clauses = re.findall(r"\bFOR (?:NO KEY )?UPDATE\b", sql)
+    if not clauses:
+        return None
+    end = re.search(r' FOR (?:NO KEY )?UPDATE(?: OF "(\w+)")?(?: NOWAIT| SKIP LOCKED)?$', sql)
+    if end and len(clauses) == 1:
+        if (table := end[1]) and f' FROM "{table}" ' in sql:
+            return table
+        only = re.search(r' FROM "(\w+)" (?:WHERE|ORDER BY|LIMIT|FOR) ', sql)
+        if not end[1] and only and len(re.findall(r"\b(?:FROM|JOIN)\b", sql)) == 1:
+            return only[1]
+    raise UnsupportedLock(sql)
+
+
 def is_row_lock(sql, table):
-    return f'FROM "{table}"' in sql and re.search(r" FOR (NO KEY )?UPDATE", sql) is not None
+    return locked_table(sql) == table
 
 
 def with_for_update(sql):
@@ -65,18 +136,30 @@ class Rival(threading.Thread):
         super().__init__(daemon=True)
         self.action, self.pause_after, self.rewrite = action, pause_after, rewrite
         self.paused, self.go = threading.Event(), threading.Event()
-        self.pid = self.result = self.error = None
+        self.pid = self.result = self.error = self.unsupported = None
         self.database_errors = []
+        # Tables in the order of the lock statements: all of them, and those that had run at the pause.
+        self.locked, self.held = [], None
 
     def _around_statement(self, execute, sql, params, many, context):
         if self.rewrite:
             sql = self.rewrite(sql)
         try:
+            table = locked_table(sql)
+            pause = self.pause_after and self.held is None and is_row_lock(sql, self.pause_after)
+        except UnsupportedLock as error:
+            # The view would turn this into an ordinary error response, so keep it for the test.
+            self.unsupported = error
+            raise
+        try:
             result = execute(sql, params, many, context)
         except DatabaseError as error:
             self.database_errors.append(error)
             raise
-        if self.pause_after and not self.paused.is_set() and is_row_lock(sql, self.pause_after):
+        if table:
+            self.locked.append(table)
+        if pause:
+            self.held = list(self.locked)
             self.pid = context["connection"].connection.info.backend_pid
             self.paused.set()
             self.go.wait(LIMIT)
@@ -102,10 +185,19 @@ class Rival(threading.Thread):
             self.error = error
         finally:
             connections.close_all()
+            # Whoever waits for a pause that never came need not wait for the limit.
+            self.paused.set()
+
+    def _failed_with(self, *errors):
+        return any(isinstance(error.__cause__, errors) for error in self.database_errors)
 
     @property
     def deadlocked(self):
-        return any(isinstance(error.__cause__, psycopg.errors.DeadlockDetected) for error in self.database_errors)
+        return self._failed_with(psycopg.errors.DeadlockDetected)
+
+    @property
+    def timed_out(self):
+        return self._failed_with(psycopg.errors.LockNotAvailable, psycopg.errors.QueryCanceled)
 
 
 @contextmanager
@@ -119,12 +211,16 @@ def rivals(*threads):
         for thread in threads:
             if thread.ident is not None:
                 thread.join(LIMIT)
-    assert not any(thread.is_alive() for thread in threads)
+        # Also when the test has already failed: its own error stays visible as the context of this one.
+        fail_if_a_rival_is_running()
+        for thread in threads:
+            assert thread.unsupported is None, f"cannot tell which table this locks: {thread.unsupported}"
+            assert not thread.timed_out, f"reached a time limit: {thread.database_errors!r}"
 
 
 def start_and_pause(rival):
     rival.start()
-    assert rival.paused.wait(LIMIT), f"never reached its lock: {rival.result!r} {rival.error!r}"
+    assert rival.paused.wait(LIMIT) and rival.held, f"never reached its lock: {rival.result!r} {rival.error!r}"
 
 
 def wait_until_blocked_by(rival):
@@ -239,6 +335,26 @@ def scene(workspace, create_user):
 
 
 WORKSPACE_WIDE = ("removal", "demotion", "invitation")
+# What the first Current Work entry must hold when it is stopped after its last row lock.
+CURRENT_WORK_LOCKS = ["current_work_lists", "issues", "projects", "project_members", "workspace_members"]
+
+
+def test_every_connection_has_time_limits_far_above_the_deadlock_check():
+    def limits():
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT name, setting::int FROM pg_settings"
+                " WHERE name IN ('deadlock_timeout', 'lock_timeout', 'statement_timeout')"
+            )
+            return dict(cursor.fetchall())
+
+    rival = Rival(limits)
+    with rivals(rival):
+        rival.start()
+        rival.join(LIMIT)
+    for found in (limits(), rival.result):
+        assert (found["lock_timeout"], found["statement_timeout"]) == (LOCK_TIMEOUT * 1000, STATEMENT_TIMEOUT * 1000)
+        assert found["deadlock_timeout"] * 5 <= found["lock_timeout"]
 
 
 def cross(scene, project_side, other):
@@ -284,6 +400,7 @@ class TestFirstCurrentWorkEntryAgainstWorkspaceWideChange:
         changing = Rival(scene.rival_action(other))
 
         cross(scene, inserting, changing)
+        assert inserting.held == CURRENT_WORK_LOCKS
 
         assert inserting.database_errors == changing.database_errors == []
         assert inserting.result.status_code == status.HTTP_201_CREATED
@@ -298,6 +415,7 @@ class TestFirstCurrentWorkEntryAgainstWorkspaceWideChange:
         changing = Rival(scene.rival_action(other), rewrite=with_for_update)
 
         cross(scene, inserting, changing)
+        assert inserting.held == CURRENT_WORK_LOCKS
 
         assert sorted([inserting.deadlocked, changing.deadlocked]) == [False, True]
 
@@ -344,6 +462,7 @@ class TestOrdinaryChildRowsDuringWorkspaceWideRemoval:
         assert removal.result.status_code == status.HTTP_204_NO_CONTENT
 
     def test_with_for_update_the_child_row_waits_for_the_removal(self, scene, create):
+        """Shows the wait only. No deadlock is produced here."""
         removal = Rival(scene.remove(scene.leaver), pause_after="workspaces", rewrite=with_for_update)
         writer = self.writer(scene, create)
         with rivals(removal, writer):
@@ -357,6 +476,7 @@ class TestOrdinaryChildRowsDuringWorkspaceWideRemoval:
         writer = self.writer(scene, create)
         with rivals(reading, writer):
             start_and_pause(reading)
+            assert reading.held == CURRENT_WORK_LOCKS
             writer.start()
             writer.join(LIMIT / 2)
 
