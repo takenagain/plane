@@ -335,7 +335,11 @@ class TestCurrentWorkApp:
 
         member_list = CurrentWorkList.objects.create(owner=workspace_member, workspace=workspace)
         hidden_entry = CurrentWorkEntry.objects.create(
-            list=member_list, kind=CurrentWorkEntry.WORK_ITEM, issue=member_other_issue, position=0
+            list=member_list,
+            kind=CurrentWorkEntry.WORK_ITEM,
+            issue=member_other_issue,
+            position=0,
+            request_id=uuid4(),
         )
 
         member_base = f"/api/workspaces/{workspace.slug}/current-work"
@@ -347,8 +351,10 @@ class TestCurrentWorkApp:
         }
         member_add = member_client.post(f"{member_base}/entries/", member_add_payload, format="json")
         assert member_add.status_code == status.HTTP_201_CREATED
+        # The older link keeps its position, but shows nothing of the hidden work item.
         assert [entry.get("issue", {}).get("id") for entry in member_add.json()["entries"]] == [
-            str(member_own_issue.id)
+            None,
+            str(member_own_issue.id),
         ]
 
         member_duplicate = member_client.post(
@@ -384,7 +390,7 @@ class TestCurrentWorkApp:
                 "unavailable": True,
             },
             {
-                "id": member_add.json()["entries"][0]["id"],
+                "id": member_add.json()["entries"][1]["id"],
                 "kind": "work_item",
                 "issue": {
                     "id": str(member_own_issue.id),
