@@ -169,7 +169,7 @@ class TestWorkItemByIdentifierGuestScope:
 
     @pytest.mark.django_db
     def test_non_member_is_refused(self, workspace, project, foreign_issue):
-        """A user with no project membership must still be refused outright."""
+        """A user with no project membership is refused, and cannot tell the project from a missing one."""
         outsider = _make_user("outsider")
         WorkspaceMember.objects.create(workspace=workspace, member=outsider, role=15)
 
@@ -178,11 +178,19 @@ class TestWorkItemByIdentifierGuestScope:
             project_identifier=project.identifier,
             sequence_id=foreign_issue.sequence_id,
         )
-        response = _client_for(outsider).get(url)
+        missing_url = WORK_ITEM_BY_IDENTIFIER_URL.format(
+            slug=workspace.slug,
+            project_identifier="NOPE",
+            sequence_id=foreign_issue.sequence_id,
+        )
+        client = _client_for(outsider)
+        response = client.get(url)
+        missing = client.get(missing_url)
 
-        assert response.status_code == status.HTTP_403_FORBIDDEN, (
+        assert response.status_code == status.HTTP_404_NOT_FOUND, (
             f"Got {response.status_code}: {getattr(response, 'data', None)!r}"
         )
+        assert (missing.status_code, missing.data) == (response.status_code, response.data)
 
 
 @pytest.fixture
