@@ -6,7 +6,7 @@
 
 /* oxlint-disable jsx-a11y/no-noninteractive-element-to-interactive-role -- WAI combobox listbox options keep focus on the input and use aria-activedescendant. */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
 import { v4 as uuidv4 } from "uuid";
@@ -21,6 +21,8 @@ import { readCurrentWorkDragSource } from "./current-work.dnd";
 import { CurrentWorkEntryRow } from "./current-work-entry";
 
 const MAX_TEXT_LENGTH = 160;
+
+type TRemovalFocus = { scopeKey: string; contextVersion: number; focusGeneration: number };
 
 export function currentWorkTextError(value: string) {
   if (/[\p{Cc}\p{Cs}\u2028\u2029]/u.test(value)) return "single_line";
@@ -60,7 +62,8 @@ export const CurrentWorkSidebarSection = observer(function CurrentWorkSidebarSec
   const dialogGeneration = useRef(0);
   const pendingAddGeneration = useRef(0);
   const focusGeneration = useRef(0);
-  const pendingFocusRestore = useRef<{ entryId: string; focusGeneration: number } | undefined>(undefined);
+  const pendingFocusRestore = useRef<(TRemovalFocus & { entryId: string }) | undefined>(undefined);
+  const [pendingAddFocus, setPendingAddFocus] = useState<TRemovalFocus>();
   const queryRef = useRef(query);
   queryRef.current = query;
   const requestedScope = isAuthenticated && user?.id && workspaceSlug ? { userId: user.id, workspaceSlug } : undefined;
@@ -158,11 +161,49 @@ export const CurrentWorkSidebarSection = observer(function CurrentWorkSidebarSec
 
   useEffect(() => {
     const pending = pendingFocusRestore.current;
-    if (!pending || !currentScopeReady) return;
+    if (!pending) return;
+    if (
+      pending.scopeKey !== scopeKey ||
+      pending.contextVersion !== store.contextVersion ||
+      focusGeneration.current !== pending.focusGeneration
+    ) {
+      pendingFocusRestore.current = undefined;
+      return;
+    }
+    if (!currentScopeReady) return;
     pendingFocusRestore.current = undefined;
-    if (focusGeneration.current !== pending.focusGeneration) return;
     focusEntry(pending.entryId);
-  }, [currentScopeReady, store.projectionVersion, store.snapshot]);
+  }, [currentScopeReady, scopeKey, store.contextVersion, store.projectionVersion, store.snapshot]);
+
+  useLayoutEffect(() => {
+    if (!pendingAddFocus) return;
+    if (
+      pendingAddFocus.scopeKey !== scopeKey ||
+      pendingAddFocus.contextVersion !== store.contextVersion ||
+      pendingAddFocus.focusGeneration !== focusGeneration.current ||
+      !expanded ||
+      dialogOpen
+    ) {
+      setPendingAddFocus(undefined);
+      return;
+    }
+    const add = plusRef.current;
+    if (!currentScopeReady || store.isMutating || !add || add.disabled) return;
+    setPendingAddFocus(undefined);
+    const active = document.activeElement;
+    if (store.snapshot?.entries.length === 0 && (active === document.body || rootRef.current?.contains(active))) {
+      add.focus();
+    }
+  }, [
+    currentScopeReady,
+    dialogOpen,
+    expanded,
+    pendingAddFocus,
+    scopeKey,
+    store.contextVersion,
+    store.isMutating,
+    store.snapshot,
+  ]);
 
   useEffect(() => {
     const element = rootRef.current;
@@ -467,28 +508,27 @@ export const CurrentWorkSidebarSection = observer(function CurrentWorkSidebarSec
     if (!scopeKey || !currentScopeReady) return;
     const expectedScopeKey = scopeKey;
     const expectedContextVersion = store.contextVersion;
-    const keepFocus = restoreFocus || !!rootRef.current?.contains(document.activeElement);
-    let expectedFocusGeneration = focusGeneration.current;
     const nextEntries = (store.snapshot?.entries ?? []).filter((entry) => entry.id !== entryId);
     const focusTarget = nextEntries[index] ?? nextEntries[index - 1];
-    const focusNext = () => {
-      if (focusTarget) focusEntry(focusTarget.id);
-      else plusRef.current?.focus();
-    };
+    const active = document.activeElement;
+    // A touch activation can leave focus on the body without ever focusing the remove button.
+    const keepFocus = restoreFocus || !!rootRef.current?.contains(active) || (!focusTarget && active === document.body);
     const mutation = store.removeEntry(entryId);
-    if (keepFocus) {
-      focusNext();
-      expectedFocusGeneration = focusGeneration.current;
-    }
+    if (keepFocus && focusTarget) focusEntry(focusTarget.id);
+    const focus = { scopeKey, contextVersion: expectedContextVersion, focusGeneration: focusGeneration.current };
     try {
       await mutation;
       if (!isCurrentContext(expectedScopeKey, expectedContextVersion)) return;
       setMessage(t("sidebar.current_work.entry_removed"));
-      if (keepFocus && rootRef.current?.contains(document.activeElement)) focusNext();
+      if (keepFocus && focusGeneration.current === focus.focusGeneration) {
+        // Add stays disabled until the removal settles and React commits the empty list.
+        if (!focusTarget) setPendingAddFocus(focus);
+        else if (rootRef.current?.contains(document.activeElement)) focusEntry(focusTarget.id);
+      }
     } catch {
       if (isCurrentContext(expectedScopeKey, expectedContextVersion)) {
         setMessage(t("sidebar.current_work.update_error"));
-        if (keepFocus) pendingFocusRestore.current = { entryId, focusGeneration: expectedFocusGeneration };
+        if (keepFocus) pendingFocusRestore.current = { ...focus, entryId };
       }
     }
   };

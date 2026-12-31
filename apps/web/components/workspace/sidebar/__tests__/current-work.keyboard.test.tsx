@@ -7,8 +7,8 @@
 /* oxlint-disable no-await-in-loop -- each key is pressed after the move before it was saved. */
 
 // The real section, row and store. Only the network service and the signed-in user are replaced, and the service answers when a test says so.
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import { runInAction } from "mobx";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { observable, runInAction } from "mobx";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TCurrentWorkEntry, TCurrentWorkSnapshot } from "@/services/current-work.service";
 import { CurrentWorkStore } from "@/store/current-work.store";
@@ -20,9 +20,11 @@ const service = vi.hoisted(() => ({
   listError: undefined as unknown,
   calls: [] as string[][],
   answers: [] as TAnswer[],
+  removals: [] as Array<TAnswer & { id: string }>,
   revision: 1,
 }));
-const app = vi.hoisted(() => ({ store: undefined as unknown, workspaceSlug: "acme" }));
+const app = vi.hoisted(() => ({ store: undefined as unknown }));
+const identity = observable({ workspaceSlug: "acme", userId: "user" });
 const snapshot = (): TCurrentWorkSnapshot => ({
   revision: String(service.revision),
   entries: service.list.map((entry) => ({ ...entry })),
@@ -34,6 +36,8 @@ vi.mock("@/services/current-work.service", () => ({
       if (service.listError) throw service.listError;
       return snapshot();
     };
+    removeEntry = (_workspaceSlug: string, id: string) =>
+      new Promise<TCurrentWorkSnapshot>((resolve, reject) => service.removals.push({ id, resolve, reject }));
     reorder = (_workspaceSlug: string, entryIds: string[]) => {
       service.calls.push(entryIds);
       return new Promise<TCurrentWorkSnapshot>((resolve, reject) => service.answers.push({ resolve, reject }));
@@ -41,8 +45,8 @@ vi.mock("@/services/current-work.service", () => ({
   },
 }));
 vi.mock("@/hooks/store/use-current-work", () => ({ useCurrentWork: () => app.store }));
-vi.mock("@/hooks/store/user", () => ({ useUser: () => ({ data: { id: "user" }, isAuthenticated: true }) }));
-vi.mock("next/navigation", () => ({ useParams: () => ({ workspaceSlug: app.workspaceSlug }) }));
+vi.mock("@/hooks/store/user", () => ({ useUser: () => ({ data: { id: identity.userId }, isAuthenticated: true }) }));
+vi.mock("next/navigation", () => ({ useParams: () => ({ workspaceSlug: identity.workspaceSlug }) }));
 
 const text = (id: string): TCurrentWorkEntry => ({ id, kind: "text", text: `Note ${id}` });
 const linked: TCurrentWorkEntry = {
@@ -94,8 +98,9 @@ const settle = async (outcome: "saved" | { status: number } = "saved") => {
   });
 };
 const start = async (...list: TCurrentWorkEntry[]) => {
-  Object.assign(service, { list, listError: undefined, calls: [], answers: [], revision: 1 });
-  app.workspaceSlug = "acme";
+  Object.assign(service, { list, listError: undefined, calls: [], answers: [], removals: [], revision: 1 });
+  identity.workspaceSlug = "acme";
+  identity.userId = "user";
   app.store = new CurrentWorkStore();
   const view = render(<CurrentWorkSidebarSection />);
   await vi.waitFor(() => expect([busy(), order()]).toEqual(["false", list.map((entry) => entry.id).join("")]));
@@ -118,6 +123,84 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+const addButton = () => screen.getByRole("button", { name: "Add to Current Work" });
+const removeButton = (id: string) => screen.getByRole("button", { name: `Remove Note ${id} from Current Work` });
+const beginRemoval = (id: string, how: TLeave | "touch" = "silent") => {
+  const button = removeButton(id);
+  act(() => {
+    if (how !== "touch") button.focus();
+    fireEvent.click(button);
+    if (how === "blur") button.blur();
+  });
+  expect(button).not.toBeInTheDocument();
+  expect(addButton()).toBeDisabled();
+};
+const finishRemoval = async () => {
+  const removal = service.removals.shift();
+  if (!removal) throw new Error("No removal is waiting");
+  await act(async () => {
+    service.list = service.list.filter((entry) => entry.id !== removal.id);
+    service.revision += 1;
+    removal.resolve(snapshot());
+  });
+};
+
+describe("focus after Current Work removal", () => {
+  it.each(["blur", "silent", "touch"] as const)("returns focus to enabled Add on final removal (%s)", async (how) => {
+    await start(text("a"));
+    beginRemoval("a", how);
+    expect(addButton()).not.toHaveFocus();
+    await finishRemoval();
+    expect(order()).toBe("");
+    expect(addButton()).toBeEnabled();
+    expect(addButton()).toHaveFocus();
+  });
+
+  it.each([
+    ["a", "b"],
+    ["b", "a"],
+  ])("focuses the remaining row when removing %s", async (removed, remaining) => {
+    await start(text("a"), text("b"));
+    beginRemoval(removed);
+    await finishRemoval();
+    expect(document.getElementById(`current-work-entry-${remaining}`)).toHaveFocus();
+  });
+
+  it.each(["inside", "outside"])("preserves intervening %s focus", async (where) => {
+    await start(text("a"));
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    try {
+      beginRemoval("a");
+      const target = where === "inside" ? screen.getByRole("button", { name: /^Current Work$/ }) : outside;
+      act(() => target.focus());
+      await finishRemoval();
+      expect(target).toHaveFocus();
+    } finally {
+      outside.remove();
+    }
+  });
+
+  it.each(["workspace", "account", "role"])("discards a pending removal focus after %s changes", async (change) => {
+    await start(text("a"));
+    beginRemoval("a");
+    service.list = [];
+    if (change === "role") {
+      await act(async () => {
+        await store().refreshAfterPermissionChange({ userId: "user", workspaceSlug: "acme" }, store().contextVersion);
+      });
+    } else {
+      act(() => {
+        if (change === "workspace") identity.workspaceSlug = "other";
+        else identity.userId = "other";
+      });
+    }
+    await vi.waitFor(() => expect(addButton()).toBeEnabled());
+    await finishRemoval();
+    expect(addButton()).not.toHaveFocus();
+  });
 });
 
 describe.each(["blur", "silent"] as TLeave[])("a lifted row, when the browser takes focus with a %s", (how) => {
@@ -255,11 +338,12 @@ describe.each(["blur", "silent"] as TLeave[])("a lifted row, when the browser ta
   });
 
   it("is gone in another workspace, and the late answer does not lift it", async () => {
-    const view = await start(text("a"), text("b"));
+    await start(text("a"), text("b"));
     lift("a");
     move("a", "ArrowDown", how);
-    app.workspaceSlug = "other";
-    await act(async () => view.rerender(<CurrentWorkSidebarSection />));
+    act(() => {
+      identity.workspaceSlug = "other";
+    });
     await settle();
     await vi.waitFor(() => expect(busy()).toBe("false"));
     expect(document.querySelector('button[aria-pressed="true"]')).toBeNull();
