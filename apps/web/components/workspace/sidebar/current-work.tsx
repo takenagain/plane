@@ -62,7 +62,7 @@ export const CurrentWorkSidebarSection = observer(function CurrentWorkSidebarSec
   const dialogGeneration = useRef(0);
   const pendingAddGeneration = useRef(0);
   const focusGeneration = useRef(0);
-  const pendingFocusRestore = useRef<(TRemovalFocus & { entryId: string }) | undefined>(undefined);
+  const [pendingFocusRestore, setPendingFocusRestore] = useState<TRemovalFocus & { entryId: string }>();
   const [pendingAddFocus, setPendingAddFocus] = useState<TRemovalFocus>();
   const queryRef = useRef(query);
   queryRef.current = query;
@@ -159,21 +159,24 @@ export const CurrentWorkSidebarSection = observer(function CurrentWorkSidebarSec
     setMessage("");
   }, [store.projectionVersion]);
 
-  useEffect(() => {
-    const pending = pendingFocusRestore.current;
-    if (!pending) return;
+  useLayoutEffect(() => {
+    if (!pendingFocusRestore) return;
+    // Reconciliation has already settled. A later refresh must not inherit this focus request.
+    setPendingFocusRestore(undefined);
     if (
-      pending.scopeKey !== scopeKey ||
-      pending.contextVersion !== store.contextVersion ||
-      focusGeneration.current !== pending.focusGeneration
+      !currentScopeReady ||
+      store.isMutating ||
+      !expanded ||
+      dialogOpen ||
+      pendingFocusRestore.scopeKey !== scopeKey ||
+      pendingFocusRestore.contextVersion !== store.contextVersion ||
+      pendingFocusRestore.focusGeneration !== focusGeneration.current
     ) {
-      pendingFocusRestore.current = undefined;
       return;
     }
-    if (!currentScopeReady) return;
-    pendingFocusRestore.current = undefined;
-    focusEntry(pending.entryId);
-  }, [currentScopeReady, scopeKey, store.contextVersion, store.projectionVersion, store.snapshot]);
+    const active = document.activeElement;
+    if (active === document.body || rootRef.current?.contains(active)) focusEntry(pendingFocusRestore.entryId);
+  }, [currentScopeReady, dialogOpen, expanded, pendingFocusRestore, scopeKey, store.contextVersion, store.isMutating]);
 
   useLayoutEffect(() => {
     if (!pendingAddFocus) return;
@@ -528,7 +531,7 @@ export const CurrentWorkSidebarSection = observer(function CurrentWorkSidebarSec
     } catch {
       if (isCurrentContext(expectedScopeKey, expectedContextVersion)) {
         setMessage(t("sidebar.current_work.update_error"));
-        if (keepFocus) pendingFocusRestore.current = { ...focus, entryId };
+        if (keepFocus) setPendingFocusRestore({ ...focus, entryId });
       }
     }
   };

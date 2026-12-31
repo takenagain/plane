@@ -147,7 +147,81 @@ const finishRemoval = async () => {
   });
 };
 
+const rejectRemoval = async () => {
+  const removal = service.removals.shift();
+  if (!removal) throw new Error("No removal is waiting");
+  await act(async () => removal.reject({ status: 409 }));
+};
+
+const refreshList = async () => {
+  service.revision += 1;
+  await act(async () => store().refresh());
+};
+
 describe("focus after Current Work removal", () => {
+  it.each([
+    { ids: ["a"], how: "blur" },
+    { ids: ["a", "b"], how: "silent" },
+  ] as const)("focuses the restored row after a rejected removal ($how, $ids)", async ({ ids, how }) => {
+    await start(...ids.map(text));
+    beginRemoval("a", how);
+    await rejectRemoval();
+
+    expect(order()).toBe(ids.join(""));
+    expect(addButton()).toBeEnabled();
+    expect(screen.getByText("Current Work could not be updated. Try again.")).toHaveAttribute("role", "status");
+    const restored = document.getElementById("current-work-entry-a");
+    expect(restored).toHaveFocus();
+
+    act(() => restored?.blur());
+    expect(document.body).toHaveFocus();
+    await refreshList();
+    expect(document.body).toHaveFocus();
+  });
+
+  it.each(["inside", "outside"])("keeps intervening %s focus when removal is rejected", async (where) => {
+    await start(text("a"), text("b"));
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    try {
+      beginRemoval("a");
+      const target = where === "inside" ? screen.getByRole("button", { name: /^Current Work$/ }) : outside;
+      act(() => target.focus());
+      await rejectRemoval();
+      expect(order()).toBe("ab");
+      expect(target).toHaveFocus();
+    } finally {
+      outside.remove();
+    }
+  });
+
+  it("does not defer rollback focus to a later refresh after reconciliation fails", async () => {
+    await start(text("a"));
+    beginRemoval("a");
+    service.listError = { status: 500 };
+    await rejectRemoval();
+    expect(order()).toBe("");
+    expect(document.body).toHaveFocus();
+
+    service.listError = undefined;
+    await refreshList();
+    expect(order()).toBe("a");
+    expect(document.body).toHaveFocus();
+  });
+
+  it("does not focus a matching row after a late rejection in a different account", async () => {
+    await start(text("a"));
+    beginRemoval("a");
+    act(() => {
+      identity.userId = "other";
+    });
+    await vi.waitFor(() => expect(order()).toBe("a"));
+    await rejectRemoval();
+    expect(addButton()).toBeEnabled();
+    expect(document.body).toHaveFocus();
+    expect(screen.queryByText("Current Work could not be updated. Try again.")).not.toBeInTheDocument();
+  });
+
   it.each(["blur", "silent", "touch"] as const)("returns focus to enabled Add on final removal (%s)", async (how) => {
     await start(text("a"));
     beginRemoval("a", how);

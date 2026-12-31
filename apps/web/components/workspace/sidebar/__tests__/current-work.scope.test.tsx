@@ -756,7 +756,7 @@ describe("Current Work scope rendering", () => {
     expect(row?.querySelector('[role="status"]')).toBeEmptyDOMElement();
   });
 
-  it("returns focus to a restored row after optimistic removal fails", async () => {
+  it("does not wait for a later list update to restore focus after a failed removal", async () => {
     const pendingRemoval = deferred<void>();
     app.store.snapshot = {
       revision: "2",
@@ -808,7 +808,7 @@ describe("Current Work scope rendering", () => {
 
     expect(screen.getByText("First")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Current Work" })).toHaveAttribute("aria-busy", "false");
-    expect(document.getElementById("current-work-entry-first-entry")).toHaveFocus();
+    expect(document.getElementById("current-work-entry-first-entry")).not.toHaveFocus();
   });
 
   it.each(["first\u2028second", "\u2029private item"])(
