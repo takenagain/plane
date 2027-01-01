@@ -565,29 +565,34 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
   ) {
     // Store Before state of the issue
     const issueBeforeUpdate = clone(this.rootIssueStore.issues.getIssueById(issueId));
+    // The API validates recurrence against the new due date and returns no updated issue.
+    // Clear the schedule in the same PATCH and mirror the server-computed next run locally.
+    const clearRecurrence =
+      shouldSync && data.target_date === null && issueBeforeUpdate?.recurrence_pattern && !data.recurrence_pattern;
+    const patch = clearRecurrence ? { ...data, recurrence_pattern: null, recurrence_max_occurrences: null } : data;
+    const changes = clearRecurrence ? { ...patch, recurrence_next_run_at: null } : patch;
+    const issueAfterUpdate = { ...issueBeforeUpdate, ...changes } as TIssue;
+
     try {
       // Update the Respective Stores
-      this.rootIssueStore.issues.updateIssue(issueId, data);
-      this.updateIssueList({ ...issueBeforeUpdate, ...data } as TIssue, issueBeforeUpdate);
+      this.rootIssueStore.issues.updateIssue(issueId, changes);
+      this.updateIssueList(issueAfterUpdate, issueBeforeUpdate);
 
       // Check if should Sync
       if (!shouldSync) return;
 
       // update parent stats optimistically
-      this.updateParentStats(issueBeforeUpdate, {
-        ...issueBeforeUpdate,
-        ...data,
-      } as TIssue);
+      this.updateParentStats(issueBeforeUpdate, issueAfterUpdate);
 
       // call API to update the issue
-      await this.issueService.patchIssue(workspaceSlug, projectId, issueId, data);
+      await this.issueService.patchIssue(workspaceSlug, projectId, issueId, patch);
 
       // call fetch Parent Stats
       this.fetchParentStats(workspaceSlug, projectId);
     } catch (error) {
       // If errored out update store again to revert the change
       this.rootIssueStore.issues.updateIssue(issueId, issueBeforeUpdate ?? {});
-      this.updateIssueList(issueBeforeUpdate, { ...issueBeforeUpdate, ...data } as TIssue);
+      this.updateIssueList(issueBeforeUpdate, issueAfterUpdate);
       throw error;
     }
   }

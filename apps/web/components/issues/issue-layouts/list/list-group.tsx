@@ -32,6 +32,7 @@ import { useWorkFlowFDragNDrop } from "@/components/workflow";
 import { useProjectState } from "@/hooks/store/use-project-state";
 import { useIntersectionObserver } from "@/hooks/use-intersection-observer";
 import { useIssuesStore } from "@/hooks/use-issue-layout-store";
+import { isCurrentWorkEntrySource } from "@/components/workspace/sidebar/current-work.dnd";
 import type { TSelectionHelper } from "@/hooks/use-multiple-select";
 // local imports
 import { GroupDragOverlay } from "../group-drag-overlay";
@@ -185,16 +186,22 @@ export const ListGroup = observer(function ListGroup(props: Props) {
       dropTargetForElements({
         element,
         getData: () => ({ groupId: group.id, type: "COLUMN" }),
-        onDragEnter: () => {
+        onDragEnter: (payload) => {
+          if (isCurrentWorkEntrySource(payload.source.data)) return;
           setIsDraggingOverColumn(true);
         },
         onDragLeave: () => {
           setIsDraggingOverColumn(false);
         },
-        onDragStart: () => {
+        onDragStart: (payload) => {
+          if (isCurrentWorkEntrySource(payload.source.data)) return;
           setIsDraggingOverColumn(true);
         },
         onDrag: ({ source }) => {
+          if (isCurrentWorkEntrySource(source.data)) {
+            setIsDraggingOverColumn(false);
+            return;
+          }
           const sourceGroupId = source?.data?.groupId as string | undefined;
           const currentGroupId = group.id;
 

@@ -41,6 +41,7 @@ import { useWorkFlowFDragNDrop } from "@/components/workflow";
 import { useProjectState } from "@/hooks/store/use-project-state";
 import { useIntersectionObserver } from "@/hooks/use-intersection-observer";
 import { useIssuesStore } from "@/hooks/use-issue-layout-store";
+import { isCurrentWorkEntrySource } from "@/components/workspace/sidebar/current-work.dnd";
 // local imports
 import { GroupDragOverlay } from "../group-drag-overlay";
 import type { TRenderQuickActions } from "../list/list-view-types";
@@ -137,6 +138,7 @@ export const KanbanGroup = observer(function KanbanGroup(props: IKanbanGroup) {
         element,
         getData: () => ({ groupId, subGroupId: sub_group_id, columnId: `${groupId}__${sub_group_id}`, type: "COLUMN" }),
         onDragEnter: (payload) => {
+          if (isCurrentWorkEntrySource(payload.source.data)) return;
           const source = getSourceFromDropPayload(payload);
           setIsDraggingOverColumn(true);
           // handle if dragging a workflowState
@@ -148,6 +150,7 @@ export const KanbanGroup = observer(function KanbanGroup(props: IKanbanGroup) {
           setIsDraggingOverColumn(false);
         },
         onDragStart: (payload) => {
+          if (isCurrentWorkEntrySource(payload.source.data)) return;
           const source = getSourceFromDropPayload(payload);
           setIsDraggingOverColumn(true);
           // handle if dragging a workflowState

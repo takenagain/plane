@@ -8,6 +8,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/combine";
 import { draggable } from "@atlaskit/pragmatic-drag-and-drop/element/adapter";
 import { observer } from "mobx-react";
+import { useParams } from "next/navigation";
 // plane helpers
 import { useOutsideClickDetector } from "@plane/hooks";
 // components
@@ -27,6 +28,8 @@ type Props = {
 
 export const CalendarIssueBlockRoot = observer(function CalendarIssueBlockRoot(props: Props) {
   const { issueId, quickActions, isDragDisabled, isEpic = false, canEditProperties } = props;
+  const params = useParams();
+  const workspaceSlug = params.workspaceSlug?.toString();
 
   const issueRef = useRef<HTMLAnchorElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -48,7 +51,13 @@ export const CalendarIssueBlockRoot = observer(function CalendarIssueBlockRoot(p
       draggable({
         element,
         canDrag: () => canDrag,
-        getInitialData: () => ({ id: issue?.id, date: issue?.target_date }),
+        getInitialData: () => ({
+          id: issue?.id,
+          date: issue?.target_date,
+          ...(workspaceSlug && issue?.id
+            ? { currentWorkSource: { kind: "work_item", issueId: issue.id, workspaceSlug } }
+            : {}),
+        }),
         onDragStart: () => {
           setIsDragging(true);
         },
@@ -57,7 +66,7 @@ export const CalendarIssueBlockRoot = observer(function CalendarIssueBlockRoot(p
         },
       })
     );
-  }, [issue, canDrag]);
+  }, [issue, canDrag, workspaceSlug]);
 
   useOutsideClickDetector(issueRef, () => {
     issueRef?.current?.classList?.remove(HIGHLIGHT_CLASS);

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { toastManager } from "@plane/blocks/toast";
 import type { IAgentConfig, IAgentProvider } from "@plane/types";
 import { WorkspaceAIAgentSettings } from "../ai-agent-settings";
 
@@ -8,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   getWorkspaceConfig: vi.fn(),
   saveWorkspaceConfig: vi.fn(),
   fetchConfig: vi.fn(),
-  setToast: vi.fn(),
+  setLegacyToast: vi.fn(),
 }));
 
 vi.mock("@plane/i18n", () => ({
@@ -23,7 +24,7 @@ vi.mock("@plane/propel/button", () => ({
 
 vi.mock("@plane/propel/toast", () => ({
   TOAST_TYPE: { ERROR: "error", SUCCESS: "success" },
-  setToast: mocks.setToast,
+  setToast: mocks.setLegacyToast,
 }));
 
 vi.mock("@/components/agent/model-select", () => ({
@@ -147,6 +148,10 @@ describe("WorkspaceAIAgentSettings", () => {
     mocks.getWorkspaceConfig.mockResolvedValue(workspaceConfig);
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("preserves a valid saved model and selects the provider default when switching", async () => {
     render(<WorkspaceAIAgentSettings workspaceSlug="acme" />);
 
@@ -181,12 +186,52 @@ describe("WorkspaceAIAgentSettings", () => {
     render(<WorkspaceAIAgentSettings workspaceSlug="acme" />);
 
     await waitFor(() =>
-      expect(mocks.setToast).toHaveBeenCalledWith(
+      expect(mocks.setLegacyToast).toHaveBeenCalledWith(
         expect.objectContaining({
           type: "error",
           message: "Unable to load AI Agent settings.",
         })
       )
     );
+  });
+
+  it("sends successful Save feedback to the workspace toast manager", async () => {
+    const addToast = vi.spyOn(toastManager, "add").mockReturnValue("toast-1");
+    mocks.saveWorkspaceConfig.mockResolvedValueOnce(workspaceConfig);
+    render(<WorkspaceAIAgentSettings workspaceSlug="acme" />);
+
+    await screen.findByRole("option", { name: "GPT-5.5" });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(addToast).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          title: "Saved",
+          description: "AI Agent workspace settings updated.",
+          data: expect.objectContaining({ variant: "success" }),
+        })
+      )
+    );
+    expect(mocks.setLegacyToast).not.toHaveBeenCalled();
+  });
+
+  it("sends rejected Save feedback to the workspace toast manager", async () => {
+    const addToast = vi.spyOn(toastManager, "add").mockReturnValue("toast-1");
+    mocks.saveWorkspaceConfig.mockRejectedValueOnce(new Error("save rejected"));
+    render(<WorkspaceAIAgentSettings workspaceSlug="acme" />);
+
+    await screen.findByRole("option", { name: "GPT-5.5" });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(addToast).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          title: "Error",
+          description: "Unable to save AI Agent settings.",
+          data: expect.objectContaining({ variant: "danger" }),
+        })
+      )
+    );
+    expect(mocks.setLegacyToast).not.toHaveBeenCalled();
   });
 });

@@ -128,7 +128,12 @@ export const IssueBlock = observer(function IssueBlock(props: IssueBlockProps) {
       draggable({
         element,
         canDrag: () => isDraggingAllowed,
-        getInitialData: () => ({ id: issueId, type: "ISSUE", groupId }),
+        getInitialData: () => ({
+          id: issueId,
+          type: "ISSUE",
+          groupId,
+          ...(workspaceSlug ? { currentWorkSource: { kind: "work_item", issueId, workspaceSlug } } : {}),
+        }),
         onDragStart: () => {
           setIsCurrentBlockDragging(true);
         },

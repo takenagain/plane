@@ -143,15 +143,49 @@ class UserProjectInvitationsViewset(BaseViewSet):
         )
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER], level="WORKSPACE")
+    @transaction.atomic
     def create(self, request, slug):
         project_ids = request.data.get("project_ids", [])
 
-        # Get the workspace user role
-        workspace_member = WorkspaceMember.objects.get(member=request.user, workspace__slug=slug, is_active=True)
+        # Serialize the project list and join writes with workspace removal
+        # and project creation before locking project/member rows.
+        workspace = Workspace.objects.select_for_update(of=("self",), no_key=True).get(slug=slug)
+        project_ids = list(
+            Project.objects.filter(id__in=project_ids, workspace_id=workspace.id)
+            .order_by("id")
+            .values_list("id", flat=True)
+        )
+        projects = list(
+            Project.objects.select_for_update(of=("self",), no_key=True)
+            .filter(id__in=project_ids, workspace_id=workspace.id)
+            .only("id", "network")
+            .order_by("id")
+        )
+        # Match workspace removal/restoration and Current Work: lock all
+        # intended project memberships before the workspace membership row.
+        list(
+            ProjectMember.objects.select_for_update(of=("self",))
+            .filter(project_id__in=[project.id for project in projects], member=request.user)
+            .order_by("project_id", "id")
+        )
+        workspace_member = (
+            WorkspaceMember.objects.select_for_update(of=("self",))
+            .filter(member=request.user, workspace_id=workspace.id)
+            .first()
+        )
+        if not workspace_member or not workspace_member.is_active:
+            return Response(
+                {"error": "An active workspace membership is required to join projects"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        if workspace_member.role not in [ROLE.ADMIN.value, ROLE.MEMBER.value]:
+            return Response(
+                {"error": "You do not have permission to join projects"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
-        # Get all the projects
-        projects = Project.objects.filter(id__in=project_ids, workspace__slug=slug).only("id", "network")
-        # Check if user has permission to join each project
+        # Recheck network restrictions and assign business role from the locked
+        # workspace membership after any concurrent downgrade has completed.
         for project in projects:
             if project.network == ProjectNetwork.SECRET.value and workspace_member.role != ROLE.ADMIN.value:
                 return Response(
@@ -164,7 +198,7 @@ class UserProjectInvitationsViewset(BaseViewSet):
 
         # Membership writes use only the project IDs validated above: projects in
         # this workspace that passed the network check.
-        validated_project_ids = [str(p.id) for p in projects]
+        validated_project_ids = [str(project.id) for project in projects]
 
         # If the user was already part of the project, reactivate them with the
         # same role a new joiner gets; a previous project role is not restored.
@@ -206,7 +240,8 @@ class ProjectJoinEndpoint(BaseAPIView):
     permission_classes = [AllowAny]
 
     def post(self, request, slug, project_id, pk):
-        project_invite = ProjectMemberInvite.objects.get(pk=pk, project_id=project_id, workspace__slug=slug)
+        workspace_id = Project.objects.only("workspace_id").get(pk=project_id, workspace__slug=slug).workspace_id
+        project_invite = ProjectMemberInvite.objects.get(pk=pk, project_id=project_id, workspace_id=workspace_id)
 
         token = request.data.get("token", "")
 
@@ -231,9 +266,18 @@ class ProjectJoinEndpoint(BaseAPIView):
             )
 
         with transaction.atomic():
-            project_invite = ProjectMemberInvite.objects.select_for_update().get(
-                pk=pk, project_id=project_id, workspace__slug=slug
+            # Workspace membership removals and project creation use this
+            # parent gate before project/member rows, including missing rows.
+            Workspace.objects.select_for_update(of=("self",), no_key=True).get(pk=workspace_id)
+            Project.objects.select_for_update(of=("self",), no_key=True).get(pk=project_id, workspace_id=workspace_id)
+            project_invite = ProjectMemberInvite.objects.select_for_update(of=("self",)).get(
+                pk=pk, project_id=project_id, workspace_id=workspace_id
             )
+            if project_invite.token != token or project_invite.email.lower() != request.user.email.lower():
+                return Response(
+                    {"error": "You do not have permission to accept this invitation"},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
 
             if project_invite.responded_at is not None:
                 return Response(
@@ -256,37 +300,26 @@ class ProjectJoinEndpoint(BaseAPIView):
                 # validated as the invite recipient above.
                 user = request.user
 
-                # Check if user is a part of workspace
-                workspace_member = WorkspaceMember.objects.filter(workspace__slug=slug, member=user).first()
-                # Add him to workspace
-                if workspace_member is None:
-                    _ = WorkspaceMember.objects.create(
-                        workspace_id=project_invite.workspace_id,
-                        member=user,
-                        role=(15 if project_invite.role >= 15 else project_invite.role),
-                    )
-                elif not workspace_member.is_active:
-                    # Reactivate with the invite's role, capped like a new member;
-                    # the role held before deactivation is not restored.
-                    workspace_member.is_active = True
-                    workspace_member.role = 15 if project_invite.role >= 15 else project_invite.role
-                    workspace_member.save()
-
                 # Check if the user was already a member of the invited project
                 # then activate the user.  The lookup must be scoped to
                 # `project_id` — a workspace-wide lookup reactivates whatever
                 # membership the user already had (typically a project they were
                 # removed from) and leaves the invited project without a member
                 # row (SECUR-234).
-                project_member = ProjectMember.objects.filter(
-                    workspace_id=project_invite.workspace_id,
-                    project_id=project_id,
-                    member=user,
-                ).first()
+                project_member = (
+                    ProjectMember.objects.select_for_update(of=("self",))
+                    .filter(
+                        workspace_id=workspace_id,
+                        project_id=project_id,
+                        member=user,
+                    )
+                    .first()
+                )
                 if project_member is None:
                     # Create a Project Member
                     _ = ProjectMember.objects.create(
                         project_id=project_id,
+                        workspace_id=workspace_id,
                         member=user,
                         role=project_invite.role,
                     )
@@ -295,7 +328,27 @@ class ProjectJoinEndpoint(BaseAPIView):
                     # stale role on a deactivated row must not survive the rejoin.
                     project_member.is_active = True
                     project_member.role = project_invite.role
-                    project_member.save()
+                    project_member.save(update_fields=["is_active", "role", "updated_at", "updated_by"])
+
+                # Keep WorkspaceMember last after the project parent and
+                # intended ProjectMember row are locked.
+                workspace_member = (
+                    WorkspaceMember.objects.select_for_update(of=("self",))
+                    .filter(workspace_id=workspace_id, member=user)
+                    .first()
+                )
+                if workspace_member is None:
+                    _ = WorkspaceMember.objects.create(
+                        workspace_id=workspace_id,
+                        member=user,
+                        role=(15 if project_invite.role >= 15 else project_invite.role),
+                    )
+                elif not workspace_member.is_active:
+                    # Reactivate with the invite's role, capped like a new member;
+                    # the role held before deactivation is not restored.
+                    workspace_member.is_active = True
+                    workspace_member.role = 15 if project_invite.role >= 15 else project_invite.role
+                    workspace_member.save(update_fields=["is_active", "role", "updated_at", "updated_by"])
 
                 return Response(
                     {"message": "Project Invitation Accepted"},

@@ -50,7 +50,12 @@ export const ProjectAuthWrapper = observer(function ProjectAuthWrapper(props: IP
   // states
   const [isJoiningProject, setIsJoiningProject] = useState(false);
   // store hooks
-  const { fetchUserProjectInfo, allowPermissions, getProjectRoleByWorkspaceSlugAndProjectId } = useUserPermissions();
+  const {
+    fetchUserProjectInfo,
+    getPermissionRequestOwner,
+    allowPermissions,
+    getProjectRoleByWorkspaceSlugAndProjectId,
+  } = useUserPermissions();
   const { fetchProjectDetails } = useProject();
   const { joinProject } = useUserPermissions();
   const { fetchAllCycles } = useCycle();
@@ -62,6 +67,7 @@ export const ProjectAuthWrapper = observer(function ProjectAuthWrapper(props: IP
   } = useMember();
   const { fetchProjectStates, fetchProjectIntakeState } = useProjectState();
   const { data: currentUserData } = useUser();
+  const permissionRequestOwner = getPermissionRequestOwner(workspaceSlug);
   const { fetchProjectLabels } = useLabel();
   const { getProjectEstimates } = useProjectEstimates();
   // derived values
@@ -85,7 +91,10 @@ export const ProjectAuthWrapper = observer(function ProjectAuthWrapper(props: IP
     () => fetchProjectDetails(workspaceSlug, projectId)
   );
   // fetching user project member information
-  useSWR(PROJECT_ME_INFORMATION(workspaceSlug, projectId), () => fetchUserProjectInfo(workspaceSlug, projectId));
+  useSWR(
+    permissionRequestOwner ? [PROJECT_ME_INFORMATION(workspaceSlug, projectId), permissionRequestOwner] : null,
+    permissionRequestOwner ? () => fetchUserProjectInfo(workspaceSlug, projectId, permissionRequestOwner) : null
+  );
   // fetching project member preferences
   useSWR(
     currentUserData?.id ? PROJECT_MEMBER_PREFERENCES(projectId, currentProjectRole) : null,

@@ -12,6 +12,7 @@ import { observer } from "mobx-react";
 import { useKanbanView } from "@/hooks/store/use-kanban-view";
 // helpers
 import { getSourceFromDropPayload } from "../utils";
+import { isCurrentWorkEntrySource } from "@/components/workspace/sidebar/current-work.dnd";
 
 type Props = {
   onRequestDelete: (workItemId: string | undefined) => void;
@@ -33,11 +34,13 @@ export const KanbanDeleteDropZone = observer(function KanbanDeleteDropZone({ onR
     return combine(
       dropTargetForElements({
         element,
+        canDrop: ({ source }) => !isCurrentWorkEntrySource(source?.data),
         getData: () => ({ columnId: "issue-trash-box", groupId: "issue-trash-box", type: "DELETE" }),
         onDragEnter: () => setIsDragOverDelete(true),
         onDragLeave: () => setIsDragOverDelete(false),
         onDrop: (payload) => {
           setIsDragOverDelete(false);
+          if (isCurrentWorkEntrySource(payload.source?.data)) return;
           const source = getSourceFromDropPayload(payload);
           if (!source) return;
           onRequestDelete(source.id);

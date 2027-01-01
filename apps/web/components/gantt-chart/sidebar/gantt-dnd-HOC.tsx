@@ -18,12 +18,13 @@ type Props = {
   id: string;
   isLastChild: boolean;
   isDragEnabled: boolean;
+  workspaceSlug?: string;
   children: (isDragging: boolean) => React.ReactNode;
   onDrop: (draggingBlockId: string | undefined, droppedBlockId: string | undefined, dropAtEndOfList: boolean) => void;
 };
 
 export const GanttDnDHOC = observer(function GanttDnDHOC(props: Props) {
-  const { id, isLastChild, children, onDrop, isDragEnabled } = props;
+  const { id, isLastChild, children, onDrop, isDragEnabled, workspaceSlug } = props;
   // states
   const [isDragging, setIsDragging] = useState(false);
   const [instruction, setInstruction] = useState<"DRAG_OVER" | "DRAG_BELOW" | undefined>(undefined);
@@ -39,7 +40,11 @@ export const GanttDnDHOC = observer(function GanttDnDHOC(props: Props) {
       draggable({
         element,
         canDrag: () => isDragEnabled,
-        getInitialData: () => ({ id, dragInstanceId: "GANTT_REORDER" }),
+        getInitialData: () => ({
+          id,
+          dragInstanceId: "GANTT_REORDER",
+          ...(workspaceSlug ? { currentWorkSource: { kind: "work_item", issueId: id, workspaceSlug } } : {}),
+        }),
         onDragStart: () => {
           setIsDragging(true);
         },
@@ -94,7 +99,7 @@ export const GanttDnDHOC = observer(function GanttDnDHOC(props: Props) {
         },
       })
     );
-  }, [id, isDragEnabled, isLastChild, onDrop]);
+  }, [id, isDragEnabled, isLastChild, onDrop, workspaceSlug]);
 
   useOutsideClickDetector(blockRef, () => blockRef?.current?.classList?.remove(HIGHLIGHT_WITH_LINE));
 

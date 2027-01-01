@@ -38,11 +38,12 @@ export const NotificationsRoot = observer(function NotificationsRoot({ workspace
     notificationIdsByWorkspaceId,
     getNotifications,
   } = useWorkspaceNotifications();
-  const { fetchUserProjectInfo } = useUserPermissions();
+  const { fetchUserProjectInfo, getPermissionRequestOwner } = useUserPermissions();
   const { isWorkItem, PeekOverviewComponent, setPeekWorkItem } = useNotificationPreview();
   // derived values
   const { workspace_slug, project_id, issue_id, is_inbox_issue } =
     notificationLiteByNotificationId(currentSelectedNotificationId);
+  const projectPermissionOwner = workspace_slug ? getPermissionRequestOwner(workspace_slug) : undefined;
 
   // fetching workspace work item properties
   useWorkspaceIssueProperties(workspaceSlug);
@@ -65,10 +66,12 @@ export const NotificationsRoot = observer(function NotificationsRoot({ workspace
 
   // fetching user project member info
   const { isLoading: projectMemberInfoLoader } = useSWR(
-    workspace_slug && project_id && is_inbox_issue
-      ? `PROJECT_MEMBER_PERMISSION_INFO_${workspace_slug}_${project_id}`
+    workspace_slug && project_id && is_inbox_issue && projectPermissionOwner
+      ? [`PROJECT_MEMBER_PERMISSION_INFO_${workspace_slug}_${project_id}`, projectPermissionOwner]
       : null,
-    workspace_slug && project_id && is_inbox_issue ? () => fetchUserProjectInfo(workspace_slug, project_id) : null
+    workspace_slug && project_id && is_inbox_issue && projectPermissionOwner
+      ? () => fetchUserProjectInfo(workspace_slug, project_id, projectPermissionOwner)
+      : null
   );
 
   const embedRemoveCurrentNotification = useCallback(

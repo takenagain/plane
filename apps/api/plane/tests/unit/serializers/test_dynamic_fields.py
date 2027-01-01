@@ -9,9 +9,11 @@
 a no-op and ``WorkSpaceMemberSerializer`` (``__all__``) returned full records.
 """
 
+from unittest import mock
 from uuid import uuid4
 
 import pytest
+from rest_framework.exceptions import ValidationError
 
 from plane.app.serializers import WorkSpaceMemberSerializer
 from plane.app.serializers.project import ProjectListSerializer
@@ -83,15 +85,28 @@ class TestDynamicFields:
 @pytest.mark.unit
 @pytest.mark.django_db
 def test_fields_restricts_output_not_input(create_user, workspace):
-    """fields= with data= must still validate and save every writable field."""
+    """fields= with data= must still validate and save every writable field.
+
+    save() checks the address the host resolves to. Only the name lookup is replaced, so that
+    check runs here without a network.
+    """
     webhook = Webhook.objects.create(workspace=workspace, url="https://example.com/old")
-    serializer = WebhookSerializer(
-        webhook, data={"url": "https://example.com/new"}, partial=True, fields=("id",), context={}
-    )
 
-    assert serializer.is_valid(), serializer.errors
-    serializer.save()
+    def update(url, address):
+        serializer = WebhookSerializer(webhook, data={"url": url}, partial=True, fields=("id",), context={})
+        assert serializer.is_valid(), serializer.errors
+        with mock.patch("plane.utils.ip_address.socket.getaddrinfo") as mock_dns:
+            mock_dns.return_value = [(None, None, None, None, (address, 0))]
+            serializer.save()
+        mock_dns.assert_called_once_with("example.com", None)
+        return serializer
 
+    serializer = update("https://example.com/new", "93.184.216.34")
     webhook.refresh_from_db()
     assert webhook.url == "https://example.com/new"
     assert set(serializer.data) == {"id"}
+
+    with pytest.raises(ValidationError):
+        update("https://example.com/internal", "169.254.169.254")
+    webhook.refresh_from_db()
+    assert webhook.url == "https://example.com/new"

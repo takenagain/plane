@@ -8,6 +8,7 @@ import json
 
 # Django imports
 from django.core.serializers.json import DjangoJSONEncoder
+from django.db import transaction
 from django.db.models import Exists, F, OuterRef, Prefetch, Q, Subquery, Count
 from django.utils import timezone
 
@@ -256,11 +257,42 @@ class ProjectViewSet(BaseViewSet):
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER], level="WORKSPACE")
+    @transaction.atomic
     def create(self, request, slug):
-        workspace = Workspace.objects.get(slug=slug)
+        workspace = Workspace.objects.select_for_update(of=("self",), no_key=True).get(slug=slug)
 
         serializer = ProjectSerializer(data={**request.data}, context={"workspace_id": workspace.id})
         if serializer.is_valid():
+            membership_ids = {str(request.user.id)}
+            for field in ("project_lead", "default_assignee"):
+                member = serializer.validated_data.get(field)
+                if member is not None:
+                    membership_ids.add(str(member.id))
+            workspace_members = {
+                str(member.member_id): member
+                for member in WorkspaceMember.objects.select_for_update(of=("self",))
+                .filter(workspace_id=workspace.id, member_id__in=membership_ids)
+                .order_by("id")
+            }
+            creator_membership = workspace_members.get(str(request.user.id))
+            if (
+                creator_membership is None
+                or not creator_membership.is_active
+                or creator_membership.role not in (ROLE.ADMIN.value, ROLE.MEMBER.value)
+            ):
+                return Response(
+                    {"error": "You do not have permission to create a project"},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            for field in ("project_lead", "default_assignee"):
+                member = serializer.validated_data.get(field)
+                if member is not None:
+                    workspace_member = workspace_members.get(str(member.id))
+                    if workspace_member is None or not workspace_member.is_active:
+                        return Response(
+                            {field: "The provided user is not a member of this workspace."},
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
             serializer.save()
 
             # Add the user as Administrator to the project
@@ -307,16 +339,22 @@ class ProjectViewSet(BaseViewSet):
 
             project = self.get_queryset().filter(pk=serializer.data["id"]).first()
 
-            # Create the model activity
-            model_activity.delay(
-                model_name="project",
-                model_id=str(project.id),
-                requested_data=request.data,
-                current_instance=None,
-                actor_id=request.user.id,
-                slug=slug,
-                origin=base_host(request=request, is_app=True),
-            )
+            # Queue the activity only once this creation is committed, like the
+            # public API: a worker must find the project, and a rolled-back
+            # creation must not announce one. robust=True logs a broker failure
+            # instead of answering 500 for a project that already exists.
+            def _dispatch_model_activity():
+                model_activity.delay(
+                    model_name="project",
+                    model_id=str(project.id),
+                    requested_data=request.data,
+                    current_instance=None,
+                    actor_id=request.user.id,
+                    slug=slug,
+                    origin=base_host(request=request, is_app=True),
+                )
+
+            transaction.on_commit(_dispatch_model_activity, robust=True)
 
             serializer = ProjectListSerializer(project)
             return Response(serializer.data, status=status.HTTP_201_CREATED)
@@ -491,17 +529,17 @@ class ProjectUserViewsEndpoint(BaseAPIView):
         if project_member is None:
             return Response({"error": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
 
-        view_props = project_member.view_props
-        default_props = project_member.default_props
-        preferences = project_member.preferences
-        sort_order = project_member.sort_order
-
-        project_member.view_props = request.data.get("view_props", view_props)
-        project_member.default_props = request.data.get("default_props", default_props)
-        project_member.preferences = request.data.get("preferences", preferences)
-        project_member.sort_order = request.data.get("sort_order", sort_order)
-
-        project_member.save()
+        # Persist only supplied user-view properties. This row also carries the
+        # member's role and active status, so a stale instance must not restore
+        # either field during a concurrent membership transition.
+        update_fields = []
+        for field in ("view_props", "default_props", "preferences", "sort_order"):
+            if field in request.data:
+                setattr(project_member, field, request.data[field])
+                update_fields.append(field)
+        if update_fields:
+            project_member.updated_by = request.user
+            project_member.save(update_fields=[*update_fields, "updated_by", "updated_at"])
 
         return Response(status=status.HTTP_204_NO_CONTENT)
 

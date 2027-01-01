@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { observer } from "mobx-react";
 import { RefreshCw } from "lucide-react";
 import type { TIssue, TIssueRecurrencePattern } from "@plane/types";
 import { cn } from "@plane/utils";
@@ -14,7 +15,7 @@ type Props = {
   textClassName?: string;
 };
 
-export function IssueRecurrenceProperties(props: Props) {
+export const IssueRecurrenceProperties = observer(function IssueRecurrenceProperties(props: Props) {
   const { issue, disabled, updateIssue, textClassName = "text-body-xs-regular" } = props;
   const [maxRepetitionsValue, setMaxRepetitionsValue] = useState(issue.recurrence_max_occurrences?.toString() ?? "");
   const [maxRepetitionsError, setMaxRepetitionsError] = useState<string | null>(null);
@@ -145,4 +146,4 @@ export function IssueRecurrenceProperties(props: Props) {
       </SidebarPropertyListItem>
     </>
   );
-}
+});

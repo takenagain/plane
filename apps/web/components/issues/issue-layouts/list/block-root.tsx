@@ -23,6 +23,7 @@ import { ListLoaderItemRow } from "@/components/ui/loader/layouts/list-layout-lo
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import type { TSelectionHelper } from "@/hooks/use-multiple-select";
 import { usePlatformOS } from "@/hooks/use-platform-os";
+import { isCurrentWorkEntrySource } from "@/components/workspace/sidebar/current-work.dnd";
 // types
 import { HIGHLIGHT_CLASS, getIssueBlockId, isIssueNew } from "../utils";
 import { IssueBlock } from "./block";
@@ -95,7 +96,8 @@ export const IssueBlockRoot = observer(function IssueBlockRoot(props: Props) {
     return combine(
       dropTargetForElements({
         element: blockElement,
-        canDrop: ({ source }) => source?.data?.id !== issueId && !isSubIssue && canDropOverIssue,
+        canDrop: ({ source }) =>
+          !isCurrentWorkEntrySource(source?.data) && source?.data?.id !== issueId && !isSubIssue && canDropOverIssue,
         getData: ({ input, element }) => {
           const data = { id: issueId, type: "ISSUE" };
 

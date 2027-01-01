@@ -224,3 +224,10 @@ from .workspace.user_time_analytics import (
     UserTimeAnalyticsWorklogsEndpoint,
 )
 from .workspace.user_preference import WorkspaceUserPreferenceViewSet
+from .workspace.current_work import (
+    CurrentWorkEntryCreateEndpoint,
+    CurrentWorkEntryDetailEndpoint,
+    CurrentWorkListEndpoint,
+    CurrentWorkOrderEndpoint,
+    CurrentWorkSearchEndpoint,
+)

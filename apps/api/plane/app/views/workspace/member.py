@@ -22,7 +22,7 @@ from plane.app.serializers import (
     WorkSpaceMemberSerializer,
 )
 from plane.app.views.base import BaseAPIView
-from plane.db.models import Project, ProjectMember, WorkspaceMember, DraftIssue
+from plane.db.models import Project, ProjectMember, Workspace, WorkspaceMember, DraftIssue
 from plane.utils.cache import invalidate_cache
 
 from .. import BaseViewSet
@@ -40,6 +40,22 @@ def is_sole_admin_of_any_project(slug, user_id):
         )
         .filter(total_members=1, member_with_role=1, workspace__slug=slug)
         .exists()
+    )
+
+
+def _lock_workspace_projects(workspace_id):
+    # Project creation takes this same workspace gate before it inserts a
+    # Project and the creator's ProjectMember. The gate makes the project list
+    # below stable against a new project appearing after removal's scan.
+    # FOR NO KEY UPDATE keeps the gate exclusive between those writers without
+    # blocking the foreign-key checks of ordinary new issues, comments or
+    # activity in the workspace, which would otherwise wait or deadlock here.
+    Workspace.objects.select_for_update(of=("self",), no_key=True).get(pk=workspace_id)
+    list(
+        Project.objects.select_for_update(of=("self",), no_key=True)
+        .filter(workspace_id=workspace_id)
+        .order_by("id")
+        .values_list("id", flat=True)
     )
 
 
@@ -119,19 +135,56 @@ class WorkSpaceMemberViewSet(BaseViewSet):
 
         # A guest can't hold any other project role, so demoting downgrades every project membership.
         is_guest = role == ROLE.GUEST.value
-        if is_guest and is_sole_admin_of_any_project(slug, workspace_member.member_id):
-            return Response(
-                {
-                    "error": "User is a part of some projects where they are the only admin, they should either leave that project or promote another user to admin."  # noqa: E501
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
 
         with transaction.atomic():
+            # Current Work source checks lock ProjectMember rows in project/id
+            # order before locking WorkspaceMember. Keep the bulk downgrade in
+            # that same order so the two do not wait for each other in a cycle.
             if is_guest:
-                ProjectMember.objects.filter(
-                    workspace_id=workspace_member.workspace_id, member_id=workspace_member.member_id
-                ).update(role=ROLE.GUEST.value, updated_at=timezone.now())
+                _lock_workspace_projects(workspace_member.workspace_id)
+                project_members = list(
+                    ProjectMember.objects.select_for_update(of=("self",))
+                    .filter(workspace_id=workspace_member.workspace_id, member_id=workspace_member.member_id)
+                    .order_by("project_id", "member_id", "id")
+                )
+
+            # Lock requester and target workspace-members after all target
+            # ProjectMembers. Re-evaluate authorization and sole-admin state
+            # after any competing membership writer has settled.
+            locked_members = {
+                member.member_id: member
+                for member in WorkspaceMember.objects.select_for_update(of=("self",))
+                .filter(
+                    workspace_id=workspace_member.workspace_id,
+                    member_id__in=(workspace_member.member_id, request.user.id),
+                )
+                .order_by("id")
+            }
+            workspace_member = locked_members.get(workspace_member.member_id)
+            requesting_workspace_member = locked_members.get(request.user.id)
+            if (
+                workspace_member is None
+                or not workspace_member.is_active
+                or requesting_workspace_member is None
+                or not requesting_workspace_member.is_active
+                or requesting_workspace_member.role != ROLE.ADMIN.value
+            ):
+                transaction.set_rollback(True)
+                return Response({"error": "Workspace member unavailable"}, status=status.HTTP_404_NOT_FOUND)
+            if is_guest and is_sole_admin_of_any_project(slug, workspace_member.member_id):
+                transaction.set_rollback(True)
+                return Response(
+                    {
+                        "error": "User is a part of some projects where they are the only admin, they should either leave that project or promote another user to admin."  # noqa: E501
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if is_guest:
+                for project_member in project_members:
+                    project_member.role = ROLE.GUEST.value
+                    project_member.updated_at = timezone.now()
+                if project_members:
+                    ProjectMember.objects.bulk_update(project_members, ("role", "updated_at"))
             workspace_member.role = role
             # Write only these columns so a concurrent removal or view_props save isn't reverted.
             workspace_member.save(update_fields=["role", "updated_at", "updated_by"])
@@ -170,13 +223,66 @@ class WorkSpaceMemberViewSet(BaseViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # Deactivate the users from the projects where the user is part of
-        _ = ProjectMember.objects.filter(
-            workspace__slug=slug, member_id=workspace_member.member_id, is_active=True
-        ).update(is_active=False, updated_at=timezone.now())
+        with transaction.atomic():
+            _lock_workspace_projects(workspace_member.workspace_id)
+            project_members = list(
+                ProjectMember.objects.select_for_update(of=("self",))
+                .filter(
+                    workspace_id=workspace_member.workspace_id,
+                    member_id=workspace_member.member_id,
+                )
+                .order_by("project_id", "member_id", "id")
+            )
 
-        workspace_member.is_active = False
-        workspace_member.save()
+            locked_members = {
+                member.member_id: member
+                for member in WorkspaceMember.objects.select_for_update(of=("self",))
+                .filter(
+                    workspace_id=workspace_member.workspace_id,
+                    member_id__in=(workspace_member.member_id, request.user.id),
+                )
+                .order_by("id")
+            }
+            workspace_member = locked_members.get(workspace_member.member_id)
+            requesting_workspace_member = locked_members.get(request.user.id)
+            if (
+                workspace_member is None
+                or not workspace_member.is_active
+                or requesting_workspace_member is None
+                or not requesting_workspace_member.is_active
+                or requesting_workspace_member.role != ROLE.ADMIN.value
+            ):
+                transaction.set_rollback(True)
+                return Response({"error": "Workspace member unavailable"}, status=status.HTTP_404_NOT_FOUND)
+            if requesting_workspace_member.pk == workspace_member.pk:
+                transaction.set_rollback(True)
+                return Response(
+                    {"error": "You cannot remove yourself from the workspace. Please use leave workspace"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if requesting_workspace_member.role < workspace_member.role:
+                transaction.set_rollback(True)
+                return Response(
+                    {"error": "You cannot remove a user having role higher than you"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if is_sole_admin_of_any_project(slug, workspace_member.member_id):
+                transaction.set_rollback(True)
+                return Response(
+                    {
+                        "error": "User is a part of some projects where they are the only admin, they should either leave that project or promote another user to admin."  # noqa: E501
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            active_project_members = [project_member for project_member in project_members if project_member.is_active]
+            for project_member in active_project_members:
+                project_member.is_active = False
+                project_member.updated_at = timezone.now()
+            if active_project_members:
+                ProjectMember.objects.bulk_update(active_project_members, ("is_active", "updated_at"))
+
+            workspace_member.is_active = False
+            workspace_member.save()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @allow_permission(allowed_roles=[ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST], level="WORKSPACE")
@@ -211,14 +317,59 @@ class WorkSpaceMemberViewSet(BaseViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # # Deactivate the users from the projects where the user is part of
-        _ = ProjectMember.objects.filter(
-            workspace__slug=slug, member_id=workspace_member.member_id, is_active=True
-        ).update(is_active=False, updated_at=timezone.now())
+        with transaction.atomic():
+            _lock_workspace_projects(workspace_member.workspace_id)
+            project_members = list(
+                ProjectMember.objects.select_for_update(of=("self",))
+                .filter(
+                    workspace_id=workspace_member.workspace_id,
+                    member_id=workspace_member.member_id,
+                )
+                .order_by("project_id", "member_id", "id")
+            )
 
-        # # Deactivate the user
-        workspace_member.is_active = False
-        workspace_member.save()
+            # Include the actor and every active workspace admin in stable ID
+            # order so leave/admin-count checks observe committed membership
+            # changes after the ProjectMember wait.
+            locked_members = list(
+                WorkspaceMember.objects.select_for_update(of=("self",))
+                .filter(workspace_id=workspace_member.workspace_id, is_active=True)
+                .filter(Q(pk=workspace_member.pk) | Q(role=ROLE.ADMIN.value))
+                .order_by("id")
+            )
+            locked_by_id = {member.pk: member for member in locked_members}
+            workspace_member = locked_by_id.get(workspace_member.pk)
+            if workspace_member is None:
+                transaction.set_rollback(True)
+                return Response({"error": "Workspace member unavailable"}, status=status.HTTP_404_NOT_FOUND)
+            if (
+                workspace_member.role == ROLE.ADMIN.value
+                and sum(member.role == ROLE.ADMIN.value for member in locked_members) <= 1
+            ):
+                transaction.set_rollback(True)
+                return Response(
+                    {
+                        "error": "You cannot leave the workspace as you are the only admin of the workspace you will have to either delete the workspace or promote another user to admin."  # noqa: E501
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if is_sole_admin_of_any_project(slug, workspace_member.member_id):
+                transaction.set_rollback(True)
+                return Response(
+                    {
+                        "error": "You are a part of some projects where you are the only admin, they should either leave the project or promote another user to admin."  # noqa: E501
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            active_project_members = [project_member for project_member in project_members if project_member.is_active]
+            for project_member in active_project_members:
+                project_member.is_active = False
+                project_member.updated_at = timezone.now()
+            if active_project_members:
+                ProjectMember.objects.bulk_update(active_project_members, ("is_active", "updated_at"))
+
+            workspace_member.is_active = False
+            workspace_member.save()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -226,7 +377,7 @@ class WorkspaceMemberUserViewsEndpoint(BaseAPIView):
     def post(self, request, slug):
         workspace_member = WorkspaceMember.objects.get(workspace__slug=slug, member=request.user, is_active=True)
         workspace_member.view_props = request.data.get("view_props", {})
-        workspace_member.save()
+        workspace_member.save(update_fields=["view_props", "updated_at", "updated_by"])
 
         return Response(status=status.HTTP_204_NO_CONTENT)
 

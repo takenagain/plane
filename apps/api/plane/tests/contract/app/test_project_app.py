@@ -2,9 +2,13 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
+import threading
+from unittest import mock
+
 import pytest
 from rest_framework import status
 import uuid
+from django.db import connections
 from django.utils import timezone
 
 from plane.db.models import (
@@ -242,6 +246,65 @@ class TestProjectAPIPost(TestProjectBase):
         response_data = response.json()
         assert response_data["description"] == project_data["description"]
         assert response_data["network"] == project_data["network"]
+
+
+@pytest.mark.contract
+@pytest.mark.django_db(transaction=True)
+class TestProjectCreateActivity(TestProjectBase):
+    """The "project created" activity is queued only for a committed project, as in the public API."""
+
+    def test_activity_is_queued_when_another_connection_can_read_the_project(self, session_client, workspace):
+        """The worker has its own connection, so read from a second one at the moment of dispatch."""
+        seen = []
+
+        def read_as_worker(model_id):
+            try:
+                seen.append(Project.objects.filter(pk=model_id).exists())
+            finally:
+                connections.close_all()
+
+        def delay(**payload):
+            worker = threading.Thread(target=read_as_worker, args=(payload["model_id"],))
+            worker.start()
+            worker.join()
+
+        with mock.patch("plane.app.views.project.base.model_activity") as activity:
+            activity.delay.side_effect = delay
+            response = session_client.post(
+                self.get_project_url(workspace.slug), {"name": "Announced", "identifier": "ANN"}, format="json"
+            )
+
+        assert response.status_code == status.HTTP_201_CREATED
+        activity.delay.assert_called_once()
+        assert activity.delay.call_args.kwargs["model_id"] == str(response.data["id"])
+        assert seen == [True]
+
+    def test_activity_is_not_queued_on_rollback(self, session_client, workspace):
+        with (
+            mock.patch(
+                "plane.app.views.project.base.State.objects.bulk_create", side_effect=RuntimeError("forced rollback")
+            ),
+            mock.patch("plane.app.views.project.base.model_activity") as activity,
+        ):
+            response = session_client.post(
+                self.get_project_url(workspace.slug), {"name": "Rolled Back", "identifier": "RBK"}, format="json"
+            )
+
+        assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
+        assert not Project.objects.exists()
+        assert not ProjectMember.objects.exists()
+        activity.delay.assert_not_called()
+
+    def test_broker_failure_after_the_commit_still_answers_201(self, session_client, workspace):
+        with mock.patch("plane.app.views.project.base.model_activity") as activity:
+            activity.delay.side_effect = RuntimeError("broker unavailable")
+            response = session_client.post(
+                self.get_project_url(workspace.slug), {"name": "Broker Down", "identifier": "BRK"}, format="json"
+            )
+
+        assert response.status_code == status.HTTP_201_CREATED
+        assert State.objects.filter(project_id=response.data["id"]).count() == 5
+        activity.delay.assert_called_once()
 
 
 @pytest.mark.contract

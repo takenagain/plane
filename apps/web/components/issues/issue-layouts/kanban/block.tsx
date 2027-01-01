@@ -32,6 +32,7 @@ import { useKanbanView } from "@/hooks/store/use-kanban-view";
 import { useProject } from "@/hooks/store/use-project";
 import useIssuePeekOverviewRedirection from "@/hooks/use-issue-peek-overview-redirection";
 import { usePlatformOS } from "@/hooks/use-platform-os";
+import { isCurrentWorkEntrySource } from "@/components/workspace/sidebar/current-work.dnd";
 // local components
 import type { TRenderQuickActions } from "../list/list-view-types";
 import { IssueProperties } from "../properties/all-properties";
@@ -211,7 +212,13 @@ export const KanbanIssueBlock = observer(function KanbanIssueBlock(props: IssueB
         element,
         dragHandle: element,
         canDrag: () => isDragAllowed,
-        getInitialData: () => ({ id: issue?.id, type: "ISSUE" }),
+        getInitialData: () => ({
+          id: issue?.id,
+          type: "ISSUE",
+          ...(workspaceSlug && issue?.id
+            ? { currentWorkSource: { kind: "work_item", issueId: issue.id, workspaceSlug } }
+            : {}),
+        }),
         onDragStart: () => {
           setIsCurrentBlockDragging(true);
           setIsKanbanDragging(true);
@@ -223,7 +230,8 @@ export const KanbanIssueBlock = observer(function KanbanIssueBlock(props: IssueB
       }),
       dropTargetForElements({
         element,
-        canDrop: ({ source }) => source?.data?.id !== issue?.id && canDropOverIssue,
+        canDrop: ({ source }) =>
+          !isCurrentWorkEntrySource(source?.data) && source?.data?.id !== issue?.id && canDropOverIssue,
         getData: () => ({ id: issue?.id, type: "ISSUE" }),
         onDragEnter: () => {
           setIsDraggingOverBlock(true);

@@ -6,6 +6,7 @@
 import uuid
 
 # Django Imports
+from django.db import transaction
 from django.utils import timezone
 from django.conf import settings
 
@@ -18,10 +19,10 @@ from drf_spectacular.utils import OpenApiExample, OpenApiRequest
 from plane.bgtasks.storage_metadata_task import get_asset_object_metadata
 from plane.settings.storage import S3Storage
 from plane.utils.path_validator import sanitize_filename
-from plane.db.models import FileAsset, Project, ProjectMember, User, Workspace
+from plane.db.models import FileAsset, Project, ProjectMember, User, Workspace, WorkspaceMember
 from plane.app.permissions import WorkspaceUserPermission
 from plane.api.views.base import BaseAPIView
-from plane.app.views.asset.v2 import can_modify_asset
+from plane.app.views.asset.v2 import can_modify_asset, get_owning_project_ids
 from plane.api.serializers import (
     UserAssetUploadSerializer,
     AssetUpdateSerializer,
@@ -648,29 +649,66 @@ class GenericAssetEndpoint(BaseAPIView):
         and trigger metadata extraction.
         """
         try:
-            asset = FileAsset.objects.get(id=asset_id, workspace__slug=slug, is_deleted=False)
-
-            # A project-bound asset requires active membership of its project.
-            if not asset.is_project_accessible_to(request.user):
-                return Response(
-                    {"error": "You don't have access to this asset."},
-                    status=status.HTTP_403_FORBIDDEN,
+            # Decide and write on locked rows, so a file attached or deleted, or a member removed, by
+            # another request is either seen here or waits. FOR NO KEY UPDATE on the file does not block
+            # foreign-key checks, such as a project cover's. Membership changes also lock ProjectMember
+            # before WorkspaceMember, and never wait for a file while they hold either.
+            with transaction.atomic():
+                asset = FileAsset.objects.select_for_update(of=("self",), no_key=True).get(
+                    id=asset_id, workspace__slug=slug, is_deleted=False
                 )
-            if not can_modify_asset(request.user, asset):
-                return Response(
-                    {"error": "You don't have the required permissions."},
-                    status=status.HTTP_403_FORBIDDEN,
+                project_ids = [asset.project_id] if asset.project_id else get_owning_project_ids(asset)
+                project_members = list(
+                    ProjectMember.objects.select_for_update(of=("self",))
+                    .filter(workspace_id=asset.workspace_id, project_id__in=project_ids, member_id=request.user.id)
+                    .order_by("project_id", "member_id", "id")
+                )
+                workspace_members = list(
+                    WorkspaceMember.objects.select_for_update(of=("self",))
+                    .filter(workspace_id=asset.workspace_id, member_id=request.user.id)
+                    .order_by("id")
                 )
 
-            # Confirming an upload only ever marks the asset as uploaded
-            asset.is_uploaded = True
+                # A project-bound asset requires active membership of its project. A restricted guest
+                # may not read an attachment that is not bound to a work item yet, but may confirm
+                # their own while they are an active member.
+                own_unbound_attachment = (
+                    any(member.is_active for member in project_members)
+                    and asset.entity_type == FileAsset.EntityTypeContext.ISSUE_ATTACHMENT
+                    and asset.created_by_id == request.user.id
+                    and not (asset.issue_id or asset.comment_id or asset.page_id or asset.draft_issue_id)
+                )
+                # The permission class checked the workspace membership before the locks.
+                if not any(member.is_active for member in workspace_members) or not (
+                    own_unbound_attachment or asset.is_project_accessible_to(request.user)
+                ):
+                    return Response(
+                        {"error": "You don't have access to this asset."},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+                if not can_modify_asset(request.user, asset):
+                    return Response(
+                        {"error": "You don't have the required permissions."},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
 
-            # Update storage metadata if not present
-            if not asset.storage_metadata:
-                get_asset_object_metadata.delay(asset_id=str(asset_id))
+                # Confirming an upload only ever marks the asset as uploaded
+                asset.is_uploaded = True
+                asset.save(update_fields=["is_uploaded"])
 
-            asset.save(update_fields=["is_uploaded"])
+                # Update storage metadata if not present, once the confirmation is committed. If the task
+                # cannot be queued, the file stays confirmed and the error is logged here: production
+                # does not output the Django logger that robust=True alone would write to.
+                if not asset.storage_metadata:
 
-            return Response(status=status.HTTP_204_NO_CONTENT)
+                    def queue_metadata():
+                        try:
+                            get_asset_object_metadata.delay(asset_id=str(asset_id))
+                        except Exception as e:
+                            log_exception(e)
+
+                    transaction.on_commit(queue_metadata, robust=True)
+
+                return Response(status=status.HTTP_204_NO_CONTENT)
         except FileAsset.DoesNotExist:
             return Response({"error": "Asset not found"}, status=status.HTTP_404_NOT_FOUND)

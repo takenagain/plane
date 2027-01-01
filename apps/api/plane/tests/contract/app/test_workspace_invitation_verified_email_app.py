@@ -14,6 +14,7 @@ with the invite link the admin shares; the email match alone never claims it.
 import pytest
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
@@ -95,6 +96,20 @@ class TestWorkspaceInvitationVerifiedEmail:
         assert [str(item["id"]) for item in list_response.data] == [str(invite.id)]
         assert accept_response.status_code == status.HTTP_204_NO_CONTENT
         assert _is_member(workspace, user)
+
+    def test_answered_invitation_is_skipped_but_still_answers_204_and_stays_listed(self, workspace, invite, smtp):
+        """Accepting again must not turn a declined or used invitation into a membership."""
+        smtp(True)
+        WorkspaceMemberInvite.objects.filter(pk=invite.pk).update(accepted=False, responded_at=timezone.now())
+        user, client = _invitee(is_email_verified=True)
+        url = reverse("user-workspace-invitations")
+
+        accept_response = client.post(url, {"invitations": [str(invite.id)]}, format="json")
+        list_response = client.get(url)
+
+        assert accept_response.status_code == status.HTTP_204_NO_CONTENT
+        assert not WorkspaceMember.objects.filter(workspace=workspace, member=user).exists()
+        assert [str(item["id"]) for item in list_response.data] == [str(invite.id)]
 
     @pytest.mark.parametrize("smtp_configured", [True, False])
     def test_emailed_token_admits_unverified_account_and_leaves_it_unverified(

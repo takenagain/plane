@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { setToast as setSaveToast } from "@plane/blocks/toast";
 import { AGENT_DEFAULT_MAX_STEPS } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
@@ -154,14 +155,14 @@ export function WorkspaceAIAgentSettings({ workspaceSlug }: Props) {
       setApiKeySet(response.api_key_set);
       setSavedProvider(config.provider);
       await agent.fetchConfig(workspaceSlug);
-      setToast({
-        type: TOAST_TYPE.SUCCESS,
+      setSaveToast({
+        type: "success",
         title: "Saved",
         message: "AI Agent workspace settings updated.",
       });
     } catch (error) {
-      setToast({
-        type: TOAST_TYPE.ERROR,
+      setSaveToast({
+        type: "error",
         title: "Error",
         message: getAgentErrorMessage(error, "Unable to save AI Agent settings."),
       });

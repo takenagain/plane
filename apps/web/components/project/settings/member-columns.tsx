@@ -5,6 +5,7 @@
  */
 
 import { observer } from "mobx-react";
+import { useState } from "react";
 import Link from "next/link";
 import { Controller, useForm } from "react-hook-form";
 import { Avatar } from "@makeplane/propel/components/avatar";
@@ -96,6 +97,7 @@ export function NameColumn(props: NameProps) {
 
 export const AccountTypeColumn = observer(function AccountTypeColumn(props: AccountTypeProps) {
   const { rowData, projectId, workspaceSlug } = props;
+  const [isUpdatingRole, setIsUpdatingRole] = useState(false);
   // plane hooks
   const { t } = useTranslation();
   // store hooks
@@ -114,17 +116,17 @@ export const AccountTypeColumn = observer(function AccountTypeColumn(props: Acco
   const roleLabel = ROLE[rowData.original_role ?? EUserPermissions.GUEST];
   const isCurrentUser = currentUser?.id === rowData.member.id;
   const isRowDataWorkspaceAdmin = [EUserPermissions.ADMIN].includes(
-    Number(getWorkspaceMemberDetails(rowData.member.id)?.role) ?? EUserPermissions.GUEST
+    Number(getWorkspaceMemberDetails(rowData.member.id)?.role ?? EUserPermissions.GUEST)
   );
   const isCurrentUserWorkspaceAdmin = currentUser
     ? [EUserPermissions.ADMIN].includes(
-        Number(getWorkspaceMemberDetails(currentUser.id)?.role) ?? EUserPermissions.GUEST
+        Number(getWorkspaceMemberDetails(currentUser.id)?.role ?? EUserPermissions.GUEST)
       )
     : false;
   const currentProjectRole = getProjectRoleByWorkspaceSlugAndProjectId(workspaceSlug, projectId);
 
   const isCurrentUserProjectAdmin = currentProjectRole
-    ? ![EUserPermissions.MEMBER, EUserPermissions.GUEST].includes(Number(currentProjectRole) ?? EUserPermissions.GUEST)
+    ? ![EUserPermissions.MEMBER, EUserPermissions.GUEST].includes(Number(currentProjectRole))
     : false;
 
   // logic
@@ -156,27 +158,30 @@ export const AccountTypeColumn = observer(function AccountTypeColumn(props: Acco
               ([key, label]) => ({ key, label })
             );
             return (
-              <div className="w-32">
+              <div className="w-32" aria-busy={isUpdatingRole}>
                 <Select<TRoleOption>
                   getValues={() => roleOptions}
                   value={roleOptions.find((option) => option.key === String(rowData.original_role)) ?? null}
                   onChange={(value) => {
                     if (!workspaceSlug || !value) return;
+                    setIsUpdatingRole(true);
                     void updateMemberRole(
                       workspaceSlug.toString(),
                       projectId.toString(),
                       rowData.member.id,
                       Number(value) as EUserProjectRoles
-                    ).catch((err) => {
-                      const error = err.error;
-                      const errorString = Array.isArray(error) ? error[0] : error;
+                    )
+                      .catch((err) => {
+                        const error = err.error;
+                        const errorString = Array.isArray(error) ? error[0] : error;
 
-                      setToast({
-                        type: "error",
-                        title: "You can’t change this role yet.",
-                        message: errorString ?? "An error occurred while updating member role. Please try again.",
-                      });
-                    });
+                        setToast({
+                          type: "error",
+                          title: "You can’t change this role yet.",
+                          message: errorString ?? "An error occurred while updating member role. Please try again.",
+                        });
+                      })
+                      .finally(() => setIsUpdatingRole(false));
                   }}
                   getOptionValue={(option) => option.key}
                   getOptionLabel={(option) => option.label}

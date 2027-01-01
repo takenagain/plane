@@ -30,7 +30,7 @@ from plane.app.serializers import (
 from plane.app.views.base import BaseAPIView
 from plane.authentication.utils.workspace_project_join import can_claim_invites_by_email
 from plane.bgtasks.workspace_invitation_task import workspace_invitation
-from plane.db.models import User, Workspace, WorkspaceMember, WorkspaceMemberInvite
+from plane.db.models import Project, ProjectMember, User, Workspace, WorkspaceMember, WorkspaceMemberInvite
 from plane.utils.cache import invalidate_cache, invalidate_cache_directly
 from plane.utils.host import base_host
 from .. import BaseViewSet
@@ -196,7 +196,8 @@ class WorkspaceJoinEndpoint(BaseAPIView):
     )
     @invalidate_cache(path="/api/users/me/settings/", multiple=True)
     def post(self, request, slug, pk):
-        workspace_invite = WorkspaceMemberInvite.objects.get(pk=pk, workspace__slug=slug)
+        workspace_id = Workspace.objects.only("id").get(slug=slug).id
+        workspace_invite = WorkspaceMemberInvite.objects.get(pk=pk, workspace_id=workspace_id)
 
         token = request.data.get("token", "")
 
@@ -223,7 +224,14 @@ class WorkspaceJoinEndpoint(BaseAPIView):
             )
 
         with transaction.atomic():
-            workspace_invite = WorkspaceMemberInvite.objects.select_for_update().get(pk=pk, workspace__slug=slug)
+            workspace_invite = WorkspaceMemberInvite.objects.select_for_update(of=("self",)).get(
+                pk=pk, workspace_id=workspace_id
+            )
+            if workspace_invite.token != token or workspace_invite.email.lower() != request.user.email.lower():
+                return Response(
+                    {"error": "You do not have permission to join the workspace"},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
 
             if workspace_invite.responded_at is not None:
                 return Response(
@@ -241,18 +249,40 @@ class WorkspaceJoinEndpoint(BaseAPIView):
 
                 # If the user is present then create the workspace member
                 if user is not None:
+                    # Take the workspace gate before project/member rows, as
+                    # project creation and workspace removal do.
+                    Workspace.objects.select_for_update(of=("self",), no_key=True).get(pk=workspace_id)
+                    project_ids = list(
+                        ProjectMember.objects.filter(workspace_id=workspace_id, member_id=user.id)
+                        .order_by("project_id")
+                        .values_list("project_id", flat=True)
+                        .distinct()
+                    )
+                    list(
+                        Project.objects.select_for_update(of=("self",), no_key=True)
+                        .filter(workspace_id=workspace_id, id__in=project_ids)
+                        .order_by("id")
+                        .values_list("id", flat=True)
+                    )
+                    list(
+                        ProjectMember.objects.select_for_update(of=("self",))
+                        .filter(workspace_id=workspace_id, member_id=user.id)
+                        .order_by("project_id", "id")
+                    )
                     # Check if the user was already a member of workspace then activate the user
-                    workspace_member = WorkspaceMember.objects.filter(
-                        workspace=workspace_invite.workspace, member=user
-                    ).first()
+                    workspace_member = (
+                        WorkspaceMember.objects.select_for_update(of=("self",))
+                        .filter(workspace_id=workspace_id, member=user)
+                        .first()
+                    )
                     if workspace_member is not None:
                         workspace_member.is_active = True
                         workspace_member.role = workspace_invite.role
-                        workspace_member.save()
+                        workspace_member.save(update_fields=["is_active", "role", "updated_at", "updated_by"])
                     else:
                         # Create a Workspace
                         _ = WorkspaceMember.objects.create(
-                            workspace=workspace_invite.workspace,
+                            workspace_id=workspace_id,
                             member=user,
                             role=workspace_invite.role,
                         )
@@ -313,38 +343,92 @@ class UserWorkspaceInvitationsViewSet(BaseViewSet):
             )
 
         invitations = request.data.get("invitations", [])
-        workspace_invitations = WorkspaceMemberInvite.objects.filter(
-            pk__in=invitations, email=request.user.email
-        ).order_by("-created_at")
-
-        # If the user is already a member of workspace and was deactivated then activate the user
-        for invitation in workspace_invitations:
-            invalidate_cache_directly(
-                path=f"/api/workspaces/{invitation.workspace.slug}/members/",
-                user=False,
-                request=request,
-                multiple=True,
-            )
-            # Update the WorkspaceMember for this specific invitation
-            WorkspaceMember.objects.filter(workspace_id=invitation.workspace_id, member=request.user).update(
-                is_active=True, role=invitation.role
-            )
-
-        # Bulk create the user for all the workspaces
-        WorkspaceMember.objects.bulk_create(
-            [
-                WorkspaceMember(
-                    workspace=invitation.workspace,
-                    member=request.user,
-                    role=invitation.role,
-                    created_by=request.user,
-                )
-                for invitation in workspace_invitations
-            ],
-            ignore_conflicts=True,
+        invitation_ids = list(
+            WorkspaceMemberInvite.objects.filter(pk__in=invitations, email=request.user.email)
+            .order_by("workspace_id", "-created_at", "id")
+            .values_list("id", flat=True)
         )
+        if not invitation_ids:
+            return Response(status=status.HTTP_204_NO_CONTENT)
 
-        # Delete joined workspace invites
-        workspace_invitations.delete()
+        with transaction.atomic():
+            locked_invitations = list(
+                WorkspaceMemberInvite.objects.select_for_update(of=("self",))
+                .filter(pk__in=invitation_ids, email=request.user.email)
+                .order_by("workspace_id", "-created_at", "id")
+            )
+            requested_invitation_ids = {str(invitation_id) for invitation_id in invitation_ids}
+            # Recheck invitation identity and requester after waits; only the rows
+            # still addressed to this account can be consumed by this request.
+            # An invitation that was already accepted or declined is skipped, not
+            # applied again, and the answer stays 204 even when nothing is left to
+            # apply. The invitation list still shows such rows until they are deleted.
+            locked_invitations = [
+                invitation
+                for invitation in locked_invitations
+                if str(invitation.id) in requested_invitation_ids
+                and invitation.email == request.user.email
+                and invitation.responded_at is None
+            ]
+            if not locked_invitations:
+                return Response(status=status.HTTP_204_NO_CONTENT)
+
+            workspace_ids = sorted({str(invitation.workspace_id) for invitation in locked_invitations})
+            list(
+                Workspace.objects.select_for_update(of=("self",), no_key=True)
+                .filter(id__in=workspace_ids)
+                .order_by("id")
+                .values_list("id", flat=True)
+            )
+            project_ids = list(
+                ProjectMember.objects.filter(workspace_id__in=workspace_ids, member=request.user)
+                .order_by("project_id")
+                .values_list("project_id", flat=True)
+                .distinct()
+            )
+            list(
+                Project.objects.select_for_update(of=("self",), no_key=True)
+                .filter(workspace_id__in=workspace_ids, id__in=project_ids)
+                .order_by("id")
+                .values_list("id", flat=True)
+            )
+            list(
+                ProjectMember.objects.select_for_update(of=("self",))
+                .filter(workspace_id__in=workspace_ids, member=request.user)
+                .order_by("workspace_id", "project_id", "id")
+            )
+            workspace_members = list(
+                WorkspaceMember.objects.select_for_update(of=("self",))
+                .filter(workspace_id__in=workspace_ids, member=request.user)
+                .order_by("id")
+            )
+            workspace_members_by_id = {str(member.workspace_id): member for member in workspace_members}
+
+            for invitation in locked_invitations:
+                workspace = Workspace.objects.only("slug").get(pk=invitation.workspace_id)
+                invalidate_cache_directly(
+                    path=f"/api/workspaces/{workspace.slug}/members/",
+                    user=False,
+                    request=request,
+                    multiple=True,
+                )
+                workspace_member = workspace_members_by_id.get(str(invitation.workspace_id))
+                if workspace_member:
+                    workspace_member.is_active = True
+                    workspace_member.role = invitation.role
+                    workspace_member.updated_by = request.user
+                    workspace_member.save(update_fields=["is_active", "role", "updated_by", "updated_at"])
+                else:
+                    workspace_member = WorkspaceMember.objects.create(
+                        workspace_id=invitation.workspace_id,
+                        member=request.user,
+                        role=invitation.role,
+                        created_by=request.user,
+                    )
+                    workspace_members_by_id[str(invitation.workspace_id)] = workspace_member
+
+            WorkspaceMemberInvite.objects.filter(
+                pk__in=[invitation.id for invitation in locked_invitations], email=request.user.email
+            ).delete()
 
         return Response(status=status.HTTP_204_NO_CONTENT)
